@@ -225,7 +225,7 @@ export function TasksPage() {
       </section>
       <Button onClick={() => { setMessage(''); setEditingTask({}) }}>+ New Task</Button>
       {message && <p className="success-message" role="status">{message}</p>}
-      {(saveMutation.error || statusMutation.error || deleteMutation.error) && <p className="form-error" role="alert">{(saveMutation.error || statusMutation.error || deleteMutation.error).message}</p>}
+      {(saveMutation.error || statusMutation.error) && <p className="form-error" role="alert">{(saveMutation.error || statusMutation.error).message}</p>}
       {tasksQuery.isLoading || schoolSettingsQuery.isLoading ? <LoadingState label="Loading tasks" /> : null}
       {tasksQuery.error || schoolSettingsQuery.error ? <ErrorState title="Unable to load tasks" /> : null}
       {!tasksQuery.isLoading && !tasksQuery.error && schoolSettingsQuery.data && (
@@ -260,7 +260,7 @@ export function TasksPage() {
                       <label className="field" htmlFor={`task-status-${task.id}`}><span className="field__label">Status</span><select className="field__input" disabled={isUpdatingStatus} id={`task-status-${task.id}`} onChange={(event) => statusMutation.mutate({ id: task.id, status: event.target.value })} value={task.status}><option value="todo">To Do</option><option value="in_progress">In Progress</option><option value="done">Done</option></select></label>
                     ) : <Badge>{task.status.replace('_', ' ')}</Badge>}
                     {(permissions.canEditDetails || permissions.canEditStatus || permissions.canReassign) && <Button onClick={() => { setMessage(''); setEditingTask(task) }} variant="secondary">Edit</Button>}
-                    {permissions.canDelete && <Button onClick={() => setDeletingTask(task)} variant="tertiary">Delete</Button>}
+                    {permissions.canDelete && <Button onClick={() => { deleteMutation.reset(); setDeletingTask(task) }} variant="tertiary">Delete</Button>}
                   </div>
                 </Card>
               )
@@ -279,6 +279,7 @@ export function TasksPage() {
       </Dialog>
       <Dialog footer={<div className="form-actions"><Button disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(deletingTask.id)}>{deleteMutation.isPending ? 'Deleting...' : 'Delete task'}</Button><Button disabled={deleteMutation.isPending} onClick={() => setDeletingTask(null)} variant="tertiary">Cancel</Button></div>} onClose={() => !deleteMutation.isPending && setDeletingTask(null)} open={deletingTask !== null} title="Delete task">
         <p>Delete “{deletingTask?.title}”? This cannot be undone.</p>
+        {deleteMutation.error && <p className="form-error" role="alert">{deleteMutation.error.message}</p>}
       </Dialog>
     </AppShell>
   )

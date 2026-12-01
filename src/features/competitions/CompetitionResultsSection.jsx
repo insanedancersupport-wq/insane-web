@@ -210,6 +210,7 @@ export function CompetitionResultsSection({ canManage, competitionId, onResultSt
     (typeFilter === 'all' || result.result_type === typeFilter)
     && (!search.trim() || result.category.toLowerCase().includes(search.trim().toLowerCase()))
   ))), [resultsQuery.data, search, typeFilter])
+  const resultMembersReady = !membersQuery.isLoading && !membersQuery.error
 
   useEffect(() => {
     onResultStudentIdsChange?.(resultStudentIds)
@@ -222,6 +223,9 @@ export function CompetitionResultsSection({ canManage, competitionId, onResultSt
   }
 
   function openEditResult(result) {
+    if (!resultMembersReady) {
+      return
+    }
     setError('')
     setEditingResult({
       ...result,
@@ -312,7 +316,7 @@ export function CompetitionResultsSection({ canManage, competitionId, onResultSt
                   </div>
                   {canManage && (
                     <div className="entity-row__actions">
-                      <Button onClick={() => openEditResult(result)} variant="secondary">Edit result</Button>
+                      <Button disabled={!resultMembersReady} onClick={() => openEditResult(result)} variant="secondary">Edit result</Button>
                       <Button onClick={() => {
                         setEditingResult(result)
                         setDialog('delete')
@@ -328,7 +332,7 @@ export function CompetitionResultsSection({ canManage, competitionId, onResultSt
       <Dialog
         footer={(
           <div className="form-actions">
-            <Button disabled={saveMutation.isPending || participants.length === 0} form="competition-result-form" type="submit">
+            <Button disabled={saveMutation.isPending || participants.length === 0 || !resultMembersReady} form="competition-result-form" type="submit">
               {saveMutation.isPending ? 'Saving...' : 'Save result'}
             </Button>
             <Button disabled={saveMutation.isPending} onClick={closeDialog} variant="tertiary">Cancel</Button>
@@ -339,7 +343,11 @@ export function CompetitionResultsSection({ canManage, competitionId, onResultSt
         scrollable
         title={editingResult ? 'Edit result' : 'Add result'}
       >
-        {participants.length === 0 ? (
+        {membersQuery.isLoading ? (
+          <LoadingState label="Loading result members" />
+        ) : membersQuery.error ? (
+          <ErrorState description="Reload the competition members before editing a result." title="Unable to load result members" />
+        ) : participants.length === 0 ? (
           <p>Enroll students in Participants before recording a result.</p>
         ) : (
           <ResultForm

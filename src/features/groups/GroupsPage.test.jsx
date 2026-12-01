@@ -130,6 +130,34 @@ describe('GroupsPage trainer assignments', () => {
     })
   })
 
+  it('keeps inactive current room and trainer references visible while editing', async () => {
+    const inactiveRoom = { active: false, id: 'inactive-room', name: 'Legacy Studio' }
+    const inactiveTrainer = { active: false, first_name: 'Legacy', id: 'inactive-trainer', last_name: 'Trainer' }
+    listRooms.mockResolvedValue([inactiveRoom])
+    listTrainers.mockResolvedValue([...trainers, inactiveTrainer])
+    listGroupsWithDetails.mockResolvedValue([{
+      active: true,
+      category: '',
+      default_room_id: inactiveRoom.id,
+      description: '',
+      id: 'group-id',
+      level: '',
+      name: 'Junior Crew',
+      default_room: { name: inactiveRoom.name },
+      group_trainers: [],
+      student_groups: [],
+    }])
+    listGroupTrainers.mockResolvedValue([{ is_primary: true, trainer_id: inactiveTrainer.id }])
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+
+    expect(await screen.findByRole('option', { name: 'Legacy Studio (Inactive)' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Default room')).toHaveValue(inactiveRoom.id)
+    expect(screen.getByLabelText('Legacy Trainer (Inactive)')).toBeChecked()
+    expect(screen.getByLabelText('Primary trainer')).toHaveValue(inactiveTrainer.id)
+  })
+
   it('only allows an assigned trainer to be selected as primary', async () => {
     listGroupsWithDetails.mockResolvedValue([])
     renderPage()

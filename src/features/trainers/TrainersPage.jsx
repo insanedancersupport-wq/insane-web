@@ -92,9 +92,9 @@ export function TrainersPage() {
     mutationFn: (values) => (editingTrainer?.id
       ? updateTrainer({ id: editingTrainer.id, values })
       : createTrainer(values)),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['trainers'] })
-      invalidateDashboardQueries(queryClient)
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['trainers'] })
+      await invalidateDashboardQueries(queryClient)
       setEditingTrainer(null)
     },
   })
@@ -181,6 +181,7 @@ export function TrainersPage() {
           onSubmit={saveTrainer}
           profiles={profiles}
           saving={mutation.isPending}
+          key={editingTrainer?.id ?? 'new'}
           trainer={editingTrainer?.id ? editingTrainer : null}
         />
       </Dialog>}

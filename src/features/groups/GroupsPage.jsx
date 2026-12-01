@@ -15,6 +15,7 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input } from '../../components/ui/Input'
+import { includeCurrentReferences, relationshipLabel } from '../../utils/relationshipOptions'
 import { useAuth } from '../auth/AuthContext'
 import { invalidateDashboardQueries } from '../dashboard/dashboardApi'
 import { listRooms } from '../rooms/roomsApi'
@@ -97,8 +98,8 @@ function GroupForm({ assignments, group, onCancel, onSubmit, rooms, saving, trai
         <span className="field__label">Default room</span>
         <select className="field__input" id="group-room" {...register('default_room_id')}>
           <option value="">No default room</option>
-          {rooms.filter((room) => room.active).map((room) => (
-            <option key={room.id} value={room.id}>{room.name}</option>
+          {includeCurrentReferences(rooms, [group?.default_room_id]).map((room) => (
+            <option key={room.id} value={room.id}>{relationshipLabel(room.name, room.active)}</option>
           ))}
         </select>
       </label>
@@ -108,14 +109,14 @@ function GroupForm({ assignments, group, onCancel, onSubmit, rooms, saving, trai
       </label>
       <fieldset className="assignment-list">
         <legend>Assigned trainers</legend>
-        {trainers.filter((trainer) => trainer.active).map((trainer) => (
+        {includeCurrentReferences(trainers, selectedTrainerIds).map((trainer) => (
           <label className="assignment-option" key={trainer.id}>
             <input
               checked={selectedTrainerIds.includes(trainer.id)}
               onChange={() => toggleTrainer(trainer.id)}
               type="checkbox"
             />
-            {trainer.first_name} {trainer.last_name}
+            {relationshipLabel(`${trainer.first_name} ${trainer.last_name}`, trainer.active)}
           </label>
         ))}
       </fieldset>
@@ -128,8 +129,8 @@ function GroupForm({ assignments, group, onCancel, onSubmit, rooms, saving, trai
           value={primaryTrainerId}
         >
           <option value="">No primary trainer</option>
-          {trainers.filter((trainer) => selectedTrainerIds.includes(trainer.id)).map((trainer) => (
-            <option key={trainer.id} value={trainer.id}>{trainer.first_name} {trainer.last_name}</option>
+          {includeCurrentReferences(trainers, selectedTrainerIds).filter((trainer) => selectedTrainerIds.includes(trainer.id)).map((trainer) => (
+            <option key={trainer.id} value={trainer.id}>{relationshipLabel(`${trainer.first_name} ${trainer.last_name}`, trainer.active)}</option>
           ))}
         </select>
       </label>
@@ -184,10 +185,10 @@ export function GroupsPage() {
         throw saveError
       }
     },
-    onSuccess: (groupId) => {
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
-      queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
-      queryClient.invalidateQueries({ queryKey: ['group-trainers', groupId] })
+    onSuccess: async (groupId) => {
+      await queryClient.invalidateQueries({ queryKey: ['groups'] })
+      await queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
+      await queryClient.invalidateQueries({ queryKey: ['group-trainers', groupId] })
       invalidateDashboardQueries(queryClient)
       setEditingGroup(null)
     },
@@ -289,6 +290,7 @@ export function GroupsPage() {
             <GroupForm
               assignments={assignmentsQuery.data ?? []}
               group={editingGroup?.id ? editingGroup : null}
+              key={editingGroup?.id ?? 'new'}
               onCancel={() => setEditingGroup(null)}
               onSubmit={saveGroup}
               rooms={roomsQuery.data ?? []}

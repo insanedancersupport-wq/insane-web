@@ -12,6 +12,7 @@ import { Input } from '../../components/ui/Input'
 import { AppShell } from '../../components/layout/AppShell'
 import { useAuth } from '../auth/AuthContext'
 import { listTrainers } from '../trainers/trainersApi'
+import { relationshipLabel } from '../../utils/relationshipOptions'
 import { listUsers, manageUser } from './usersApi'
 
 const legacyDeletionConflictMessage = 'This user cannot be deleted because historical business records still reference the account. Deactivate the account instead to preserve that data.'
@@ -210,6 +211,7 @@ export function UsersPage() {
         <section aria-label="Application users" className="users-list">
           {users.map((user) => {
             const isCurrentUser = user.id === profile.id
+            const linkedTrainer = trainersQuery.data?.find((trainer) => trainer.profile_id === user.id)
 
             return (
               <Card className="user-row" key={user.id}>
@@ -222,6 +224,13 @@ export function UsersPage() {
                     </Badge>
                   </div>
                 </div>
+                {user.role === 'trainer' && (
+                  <p>
+                    Linked Trainer: {linkedTrainer
+                      ? relationshipLabel(`${linkedTrainer.first_name} ${linkedTrainer.last_name}`, linkedTrainer.active)
+                      : 'No Trainer record linked'}
+                  </p>
+                )}
                 <div className="user-row__actions">
                   <Button
                     disabled={isCurrentUser || mutation.isPending}

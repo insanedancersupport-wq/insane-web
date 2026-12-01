@@ -14,6 +14,7 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input } from '../../components/ui/Input'
+import { relationshipLabel } from '../../utils/relationshipOptions'
 import { useAuth } from '../auth/AuthContext'
 import { invalidateDashboardQueries } from '../dashboard/dashboardApi'
 import { listGroups } from '../groups/groupsApi'
@@ -96,14 +97,14 @@ function StudentForm({ formId, groups, memberships, onSubmit, student }) {
       </label>
       <fieldset className="assignment-list">
         <legend>Current groups</legend>
-        {groups.filter((group) => group.active).map((group) => (
+        {groups.filter((group) => group.active || selectedGroupIds.includes(group.id)).map((group) => (
           <label className="assignment-option" key={group.id}>
             <input
               checked={selectedGroupIds.includes(group.id)}
               onChange={() => toggleGroup(group.id)}
               type="checkbox"
             />
-            {group.name}
+            {relationshipLabel(group.name, group.active)}
           </label>
         ))}
       </fieldset>

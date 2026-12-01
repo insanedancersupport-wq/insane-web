@@ -127,6 +127,24 @@ describe('CompetitionResultsSection', () => {
     expect(await screen.findByRole('heading', { name: 'No results yet' })).toBeInTheDocument()
   })
 
+  it('disables result editing while member data is loading', async () => {
+    api.getCompetitionResultMembers.mockImplementation(() => new Promise(() => {}))
+    renderSection()
+
+    expect(await screen.findByText('Hip-Hop Solo')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Edit result' })[0]).toBeDisabled()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit result' })[0])
+    expect(screen.queryByRole('dialog', { name: 'Edit result' })).not.toBeInTheDocument()
+  })
+
+  it('keeps result editing disabled when member retrieval fails', async () => {
+    api.getCompetitionResultMembers.mockRejectedValue(new Error('member lookup failed'))
+    renderSection()
+
+    expect(await screen.findByText('Unable to load competition result members')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Edit result' })[0]).toBeDisabled()
+  })
+
   it('validates selected members and saves through the atomic RPC without creator metadata', async () => {
     renderSection()
     fireEvent.click(await screen.findByRole('button', { name: 'Add result' }))

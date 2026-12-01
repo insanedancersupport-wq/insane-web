@@ -17,6 +17,7 @@ import { Card } from '../../components/ui/Card'
 import { CalendarTemporalPicker } from '../../components/ui/CalendarTemporalPicker'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input } from '../../components/ui/Input'
+import { includeCurrentReferences, relationshipLabel } from '../../utils/relationshipOptions'
 import {
   addSchoolDays,
   formatSchoolDate,
@@ -204,19 +205,19 @@ function EntryForm({ entry, formId, groups, onSubmit, rooms, selectedDate, timez
       )}
       <ResourceSelect id="schedule-entry-group" label="Group" register={register('group_id')}>
         <option value="">No group</option>
-        {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+        {groups.map((group) => <option key={group.id} value={group.id}>{relationshipLabel(group.name, group.active)}</option>)}
       </ResourceSelect>
       {errors.group_id && <p className="form-error" role="alert">{errors.group_id.message}</p>}
       <ResourceSelect id="schedule-entry-trainer" label="Responsible trainer" register={register('trainer_id')}>
         <option value="">No responsible trainer</option>
         {trainers.map((trainer) => (
-          <option key={trainer.id} value={trainer.id}>{trainer.first_name} {trainer.last_name}</option>
+          <option key={trainer.id} value={trainer.id}>{relationshipLabel(`${trainer.first_name} ${trainer.last_name}`, trainer.active)}</option>
         ))}
       </ResourceSelect>
       {errors.trainer_id && <p className="form-error" role="alert">{errors.trainer_id.message}</p>}
       <ResourceSelect id="schedule-entry-room" label="Room" register={register('room_id')}>
         <option value="">No room</option>
-        {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
+        {rooms.map((room) => <option key={room.id} value={room.id}>{relationshipLabel(room.name, room.active)}</option>)}
       </ResourceSelect>
       {errors.room_id && <p className="form-error" role="alert">{errors.room_id.message}</p>}
       <label className="assignment-option" htmlFor="schedule-entry-extra">
@@ -554,9 +555,9 @@ export function CalendarPage() {
   const rangeLabel = view === 'day'
     ? formatSchoolDate(range.startIso, timezone, { weekday: 'long' })
     : `${formatSchoolDate(range.startIso, timezone, { day: 'numeric', month: 'short' })} – ${formatSchoolDate(addSchoolDays(range.endDate, -1) + 'T12:00:00Z', timezone, { day: 'numeric', month: 'short', year: 'numeric' })}`
-  const selectableGroups = groupsQuery.data?.filter((group) => group.active) ?? []
-  const selectableRooms = roomsQuery.data?.filter((room) => room.active) ?? []
-  const selectableTrainers = trainersQuery.data?.filter((trainer) => trainer.active) ?? []
+  const selectableGroups = includeCurrentReferences(groupsQuery.data ?? [], [editingEntry?.group_id])
+  const selectableRooms = includeCurrentReferences(roomsQuery.data ?? [], [editingEntry?.room_id])
+  const selectableTrainers = includeCurrentReferences(trainersQuery.data ?? [], [editingEntry?.trainer_id])
   const ownTrainer = trainersQuery.data?.find((trainer) => trainer.profile_id === profile.id)
 
   return (

@@ -136,11 +136,59 @@ describe('StudentsPage group memberships', () => {
         id: 'student-id',
         values: expect.objectContaining({ first_name: 'Maya' }),
       })
+
       expect(reconcileStudentGroups).toHaveBeenCalledWith({
         groupIds: ['group-a'],
         studentId: 'student-id',
       })
     })
+  })
+
+  it('shows assigned inactive groups for retention or removal but not as new options', async () => {
+    const inactiveGroup = { active: false, id: 'legacy-group', name: 'Legacy Crew' }
+    listGroups.mockResolvedValue([...groups, inactiveGroup])
+    listStudentsWithGroups.mockResolvedValue([{
+      birth_date: null,
+      email: '',
+      first_name: 'Maya',
+      id: 'student-id',
+      last_name: 'Dance',
+      notes: '',
+      phone: '',
+      status: 'active',
+    }])
+    listStudentGroups.mockResolvedValue([{ group_id: 'legacy-group' }])
+    renderStudentsPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+
+    expect(await screen.findByLabelText('Legacy Crew (Inactive)')).toBeChecked()
+    fireEvent.click(screen.getByLabelText('Legacy Crew (Inactive)'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save student' }))
+
+    await waitFor(() => expect(reconcileStudentGroups).toHaveBeenCalledWith({
+      groupIds: [],
+      studentId: 'student-id',
+    }))
+  })
+
+  it('does not render a saveable membership form when membership loading fails', async () => {
+    listStudentsWithGroups.mockResolvedValue([{
+      birth_date: null,
+      email: '',
+      first_name: 'Maya',
+      id: 'student-id',
+      last_name: 'Dance',
+      notes: '',
+      phone: '',
+      status: 'active',
+    }])
+    listStudentGroups.mockRejectedValue(new Error('membership lookup failed'))
+    renderStudentsPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(await screen.findByText('Unable to load group memberships')).toBeInTheDocument()
+    expect(reconcileStudentGroups).not.toHaveBeenCalled()
   })
 
   it('reconciles an empty membership set when no groups are selected', async () => {

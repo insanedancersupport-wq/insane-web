@@ -55,8 +55,8 @@ export function RoomsPage() {
     mutationFn: (values) => (editingRoom?.id
       ? updateRoom({ id: editingRoom.id, values })
       : createRoom(values)),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rooms'] })
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['rooms'] })
       setEditingRoom(null)
     },
   })
@@ -134,6 +134,7 @@ export function RoomsPage() {
         <RoomForm
           onCancel={() => setEditingRoom(null)}
           onSubmit={saveRoom}
+          key={editingRoom?.id ?? 'new'}
           room={editingRoom?.id ? editingRoom : null}
           saving={mutation.isPending}
         />

@@ -9,6 +9,7 @@ import {
   createWeeklyScheduleEntries,
   getAuthoritativeSchoolSettings,
   listScheduleEntries,
+  updateScheduleEntry,
 } from './calendarApi'
 import { AuthContext } from '../auth/AuthContext'
 import { listGroups } from '../groups/groupsApi'
@@ -205,6 +206,44 @@ describe('CalendarPage', () => {
 
     expect(await screen.findByText('End time must be after start time on the same date.')).toBeInTheDocument()
     expect(createScheduleEntry).not.toHaveBeenCalled()
+  })
+
+  it('keeps inactive current group, trainer, and room references visible while editing', async () => {
+    const inactiveGroup = { active: false, id: 'inactive-group', name: 'Legacy Group' }
+    const inactiveRoom = { active: false, id: 'inactive-room', name: 'Legacy Studio' }
+    const inactiveTrainer = { active: false, first_name: 'Legacy', id: 'inactive-trainer', last_name: 'Trainer' }
+    listGroups.mockResolvedValue([inactiveGroup])
+    listRooms.mockResolvedValue([inactiveRoom])
+    listTrainers.mockResolvedValue([inactiveTrainer])
+    listScheduleEntries.mockResolvedValue([{
+      ends_at: '2026-10-05T16:00:00.000Z',
+      entry_type: 'class',
+      group: inactiveGroup,
+      group_id: inactiveGroup.id,
+      id: 'entry-id',
+      is_extra: false,
+      notes: null,
+      room: inactiveRoom,
+      room_id: inactiveRoom.id,
+      starts_at: '2026-10-05T15:00:00.000Z',
+      status: 'scheduled',
+      title: 'Legacy class',
+      trainer: inactiveTrainer,
+      trainer_id: inactiveTrainer.id,
+    }])
+    updateScheduleEntry.mockResolvedValue({})
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: /Legacy class/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Edit activity' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Group', { selector: '#schedule-entry-group' })).toHaveValue(inactiveGroup.id)
+    expect(screen.getByRole('option', { name: 'Legacy Group (Inactive)' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Responsible trainer')).toHaveValue(inactiveTrainer.id)
+    expect(screen.getByRole('option', { name: 'Legacy Trainer (Inactive)' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Room', { selector: '#schedule-entry-room' })).toHaveValue(inactiveRoom.id)
+    expect(screen.getByRole('option', { name: 'Legacy Studio (Inactive)' })).toBeInTheDocument()
   })
 
   it('keeps trainer calendar access read-only', async () => {
