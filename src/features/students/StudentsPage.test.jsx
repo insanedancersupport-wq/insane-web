@@ -220,7 +220,7 @@ describe('StudentDetailPage', () => {
       last_name: 'Dance',
       notes: '',
       phone: '',
-      status: 'active',
+      status: 'inactive',
     })
     listGroups.mockResolvedValue(groups)
     listStudentGroups.mockResolvedValue([{ group_id: 'group-a' }, { group_id: 'group-b' }])

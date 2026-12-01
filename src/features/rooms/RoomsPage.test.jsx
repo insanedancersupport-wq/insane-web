@@ -4,11 +4,12 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { RoomsPage } from './RoomsPage'
-import { createRoom, listRooms, updateRoom } from './roomsApi'
+import { createRoom, deleteRoom, listRooms, updateRoom } from './roomsApi'
 import { AuthContext } from '../auth/AuthContext'
 
 vi.mock('./roomsApi', () => ({
   createRoom: vi.fn(),
+  deleteRoom: vi.fn(),
   listRooms: vi.fn(),
   updateRoom: vi.fn(),
 }))
@@ -35,6 +36,7 @@ describe('RoomsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     createRoom.mockResolvedValue({ id: 'room-id' })
+    deleteRoom.mockResolvedValue()
     updateRoom.mockResolvedValue()
   })
 
@@ -71,6 +73,25 @@ describe('RoomsPage', () => {
         id: 'room-id',
         values: { active: false },
       })
+    })
+  })
+
+  it('shows permanent deletion only for inactive rooms and refreshes after success', async () => {
+    listRooms.mockResolvedValue([
+      { active: true, description: '', id: 'active-room', name: 'Active room' },
+      { active: false, description: '', id: 'inactive-room', name: 'Inactive room' },
+    ])
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: 'Active room' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Delete permanently' })).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete' }))
+
+    await waitFor(() => {
+      expect(deleteRoom).toHaveBeenCalledWith('inactive-room', expect.anything())
+      expect(listRooms).toHaveBeenCalledTimes(2)
     })
   })
 })

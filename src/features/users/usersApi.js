@@ -31,7 +31,11 @@ export async function manageUser(payload) {
     if (response instanceof Response) {
       const body = await response.json().catch(() => null)
       if (typeof body?.error === 'string') {
-        throw new Error(body.error)
+        const apiError = new Error(body.error)
+        apiError.code = body.code
+        apiError.dependencies = body.dependencies
+        apiError.status = response.status
+        throw apiError
       }
     }
 

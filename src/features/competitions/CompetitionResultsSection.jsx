@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 
@@ -161,7 +161,7 @@ function ResultForm({ onSubmit, participants, result, saving }) {
   )
 }
 
-export function CompetitionResultsSection({ canManage, competitionId, participants }) {
+export function CompetitionResultsSection({ canManage, competitionId, onResultStudentIdsChange, participants }) {
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useState(null)
   const [error, setError] = useState('')
@@ -202,10 +202,18 @@ export function CompetitionResultsSection({ canManage, competitionId, participan
     },
   })
   const membersByResult = useMemo(() => resultMembersById(membersQuery.data ?? []), [membersQuery.data])
+  const resultStudentIds = useMemo(
+    () => new Set((membersQuery.data ?? []).map((member) => member.student_id)),
+    [membersQuery.data],
+  )
   const visibleResults = useMemo(() => sortedResults((resultsQuery.data ?? []).filter((result) => (
     (typeFilter === 'all' || result.result_type === typeFilter)
     && (!search.trim() || result.category.toLowerCase().includes(search.trim().toLowerCase()))
   ))), [resultsQuery.data, search, typeFilter])
+
+  useEffect(() => {
+    onResultStudentIdsChange?.(resultStudentIds)
+  }, [onResultStudentIdsChange, resultStudentIds])
 
   function openNewResult() {
     setError('')

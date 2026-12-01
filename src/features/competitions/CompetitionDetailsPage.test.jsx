@@ -29,6 +29,7 @@ vi.mock('./competitionsApi', () => ({
   removeCompetitionTrainer: vi.fn(),
   saveCompetitionResult: vi.fn(),
   updateCompetition: vi.fn(),
+  participantResultsConflictMessage: 'This participant cannot be removed because they have recorded competition results. Please delete the associated results first.',
 }))
 
 afterEach(cleanup)
@@ -153,5 +154,88 @@ describe('CompetitionDetailsPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load participants.')
     expect(screen.queryByText('No students enrolled yet.')).not.toBeInTheDocument()
+  })
+
+  it('prevents removing a participant with recorded results', async () => {
+    api.getCompetitionResultMembers.mockResolvedValue([{
+      result_id: 'result-id',
+      student_id: 'student-id',
+    }])
+    renderPage({ id: 'admin-profile', role: 'admin' })
+
+    const removeButtons = await screen.findAllByRole('button', { name: 'Remove' })
+    fireEvent.click(removeButtons.at(-1))
+
+    expect(await screen.findByText('This participant cannot be removed because they have recorded competition results. Please delete the associated results first.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove participant' })).toBeDisabled()
+    expect(api.removeCompetitionParticipant).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  })
+
+  it('allows removing a participant without recorded results', async () => {
+    api.removeCompetitionParticipant.mockResolvedValue()
+    renderPage({ id: 'admin-profile', role: 'admin' })
+
+    const removeButtons = await screen.findAllByRole('button', { name: 'Remove' })
+    fireEvent.click(removeButtons.at(-1))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove participant' }))
+
+    await waitFor(() => expect(api.removeCompetitionParticipant.mock.calls[0][0]).toEqual({
+      competitionId: 'competition-id',
+      participantId: 'participant-id',
+    }))
+  })
+
+  it('shows the specific backend dependency error inside the removal dialog', async () => {
+    api.removeCompetitionParticipant.mockRejectedValue(new Error(
+      'This participant cannot be removed because they have recorded competition results. Please delete the associated results first.',
+    ))
+    renderPage({ id: 'admin-profile', role: 'admin' })
+
+    const removeButtons = await screen.findAllByRole('button', { name: 'Remove' })
+    fireEvent.click(removeButtons.at(-1))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove participant' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This participant cannot be removed because they have recorded competition results.')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+  })
+
+  it('keeps unrelated participant removal errors unchanged', async () => {
+    api.removeCompetitionParticipant.mockRejectedValue(new Error('Unable to remove this participant.'))
+    renderPage({ id: 'admin-profile', role: 'admin' })
+
+    const removeButtons = await screen.findAllByRole('button', { name: 'Remove' })
+    fireEvent.click(removeButtons.at(-1))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove participant' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to remove this participant.')
+    expect(screen.queryByText('This participant cannot be removed because they have recorded competition results. Please delete the associated results first.')).not.toBeInTheDocument()
+  })
+
+  it('allows removal after associated results are deleted and refreshed', async () => {
+    const result = {
+      category: 'Solo',
+      created_at: '2026-01-01T00:00:00Z',
+      id: 'result-id',
+      result_type: 'individual',
+      team_name: null,
+    }
+    api.getCompetitionResults
+      .mockResolvedValueOnce([result])
+      .mockResolvedValue([])
+    api.getCompetitionResultMembers
+      .mockResolvedValueOnce([{ result_id: 'result-id', student_id: 'student-id' }])
+      .mockResolvedValue([])
+    api.deleteCompetitionResult.mockResolvedValue()
+    renderPage({ id: 'admin-profile', role: 'admin' })
+
+    expect(await screen.findByText('Solo')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete result' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete result' }).at(-1))
+    await waitFor(() => expect(api.deleteCompetitionResult.mock.calls[0][0]).toBe('result-id'))
+
+    const removeButtons = await screen.findAllByRole('button', { name: 'Remove' })
+    fireEvent.click(removeButtons.at(-1))
+    expect(await screen.findByRole('button', { name: 'Remove participant' })).toBeEnabled()
   })
 })

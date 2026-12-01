@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { AppShell } from '../../components/layout/AppShell'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
+import { EntityDeletionDialog } from '../../components/feedback/EntityDeletionDialog'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -699,18 +700,22 @@ export function CalendarPage() {
           </div>
         )}
       </Dialog>
-      <Dialog onClose={() => !deleteMutation.isPending && setDeleteEntry(null)} open={deleteEntry !== null} title="Permanently delete activity">
-        <div className="entity-form">
-          <p className="form-error">This permanently removes the schedule entry. Any related attendance records created in a later milestone may also be removed by database cascade rules.</p>
-          {deleteMutation.error && <p className="form-error" role="alert">{deleteMutation.error.message}</p>}
-          <div className="form-actions">
-            <Button disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(deleteEntry.id)}>
-              {deleteMutation.isPending ? 'Deleting...' : 'Permanently delete'}
-            </Button>
-            <Button disabled={deleteMutation.isPending} onClick={() => setDeleteEntry(null)} variant="tertiary">Cancel</Button>
-          </div>
-        </div>
-      </Dialog>
+      <EntityDeletionDialog
+        dependencies={deleteMutation.error?.dependencies}
+        dependencyItems={[
+          { key: 'attendanceRecords', label: 'attendance record', guidance: 'Cancel the schedule entry instead to preserve attendance history.' },
+        ]}
+        description="This permanently removes the schedule entry only when no attendance records exist. Cancellation is recommended for historical classes."
+        entityLabel="schedule entry"
+        error={deleteMutation.error}
+        onClose={() => {
+          deleteMutation.reset()
+          setDeleteEntry(null)
+        }}
+        onConfirm={() => deleteMutation.mutate(deleteEntry.id)}
+        open={deleteEntry !== null}
+        pending={deleteMutation.isPending}
+      />
     </AppShell>
   )
 }

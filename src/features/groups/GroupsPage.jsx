@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { AppShell } from '../../components/layout/AppShell'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
+import { EntityDeletionDialog } from '../../components/feedback/EntityDeletionDialog'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -19,6 +20,7 @@ import { invalidateDashboardQueries } from '../dashboard/dashboardApi'
 import { listRooms } from '../rooms/roomsApi'
 import {
   createGroup,
+  deleteGroup,
   listGroupTrainers,
   listGroupsWithDetails,
   reconcileGroupTrainers,
@@ -143,6 +145,7 @@ export function GroupsPage() {
   const { profile } = useAuth()
   const queryClient = useQueryClient()
   const [editingGroup, setEditingGroup] = useState(null)
+  const [deletingGroup, setDeletingGroup] = useState(null)
   const [error, setError] = useState('')
   const groupsQuery = useQuery({ queryKey: ['groups-with-details'], queryFn: listGroupsWithDetails })
   const roomsQuery = useQuery({ queryKey: ['rooms'], queryFn: listRooms })
@@ -187,6 +190,17 @@ export function GroupsPage() {
       queryClient.invalidateQueries({ queryKey: ['group-trainers', groupId] })
       invalidateDashboardQueries(queryClient)
       setEditingGroup(null)
+    },
+  })
+  const deleteMutation = useMutation({
+    mutationFn: deleteGroup,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['groups'] })
+      await queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
+      await queryClient.invalidateQueries({ queryKey: ['student-groups'] })
+      await queryClient.invalidateQueries({ queryKey: ['calendar', 'entries'] })
+      invalidateDashboardQueries(queryClient)
+      setDeletingGroup(null)
     },
   })
   const isAdmin = profile.role === 'admin'
@@ -253,6 +267,11 @@ export function GroupsPage() {
                   {group.active ? 'Deactivate' : 'Activate'}
                 </Button>
               )}
+              {isAdmin && !group.active && (
+                <Button onClick={() => { deleteMutation.reset(); setDeletingGroup(group) }} variant="tertiary">
+                  Delete permanently
+                </Button>
+              )}
             </div>
           </Card>
         ))}
@@ -278,6 +297,27 @@ export function GroupsPage() {
             />
           )}
         </Dialog>
+      )}
+      {isAdmin && (
+        <EntityDeletionDialog
+          dependencies={deleteMutation.error?.dependencies}
+          dependencyItems={[
+            { key: 'studentMemberships', label: 'student membership', guidance: 'Remove all student memberships explicitly before deleting the group.' },
+            { key: 'trainerAssignments', label: 'trainer assignment', guidance: 'Remove all trainer assignments explicitly before deleting the group.' },
+            { key: 'competitionAssociations', label: 'competition association', guidance: 'Remove the group from competitions before deleting it.' },
+            { key: 'scheduleEntries', label: 'schedule entry', guidance: 'Keep the group inactive to preserve historical schedule references.' },
+          ]}
+          description="This permanently deletes the inactive group. Memberships, assignments, competitions, and schedule references must already be cleared."
+          entityLabel="group"
+          error={deleteMutation.error}
+          onClose={() => {
+            deleteMutation.reset()
+            setDeletingGroup(null)
+          }}
+          onConfirm={() => deleteMutation.mutate(deletingGroup.id)}
+          open={deletingGroup !== null}
+          pending={deleteMutation.isPending}
+        />
       )}
     </AppShell>
   )

@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom'
 
 import { App } from './App'
+import { RouteErrorBoundary } from '../components/feedback/RouteErrorBoundary'
 import { MorePage } from './MorePage'
 import { AuthProvider } from '../features/auth/AuthContext'
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage'
@@ -27,6 +28,7 @@ import { ReportsPage } from '../features/reports/ReportsPage'
 
 export const router = createBrowserRouter([
   {
+    errorElement: <RouteErrorBoundary />,
     element: (
       <AuthProvider>
         <Outlet />

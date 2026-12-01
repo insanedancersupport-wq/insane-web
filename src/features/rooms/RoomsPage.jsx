@@ -7,13 +7,15 @@ import { z } from 'zod'
 import { AppShell } from '../../components/layout/AppShell'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
+import { EntityDeletionDialog } from '../../components/feedback/EntityDeletionDialog'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input } from '../../components/ui/Input'
-import { createRoom, listRooms, updateRoom } from './roomsApi'
+import { useAuth } from '../auth/AuthContext'
+import { createRoom, deleteRoom, listRooms, updateRoom } from './roomsApi'
 
 const roomSchema = z.object({
   description: z.string(),
@@ -43,8 +45,10 @@ function RoomForm({ onCancel, onSubmit, room, saving }) {
 }
 
 export function RoomsPage() {
+  const { profile } = useAuth()
   const queryClient = useQueryClient()
   const [editingRoom, setEditingRoom] = useState(null)
+  const [deletingRoom, setDeletingRoom] = useState(null)
   const [error, setError] = useState('')
   const roomsQuery = useQuery({ queryKey: ['rooms'], queryFn: listRooms })
   const mutation = useMutation({
@@ -56,6 +60,16 @@ export function RoomsPage() {
       setEditingRoom(null)
     },
   })
+  const deleteMutation = useMutation({
+    mutationFn: deleteRoom,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['rooms'] })
+      await queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
+      await queryClient.invalidateQueries({ queryKey: ['calendar', 'entries'] })
+      setDeletingRoom(null)
+    },
+  })
+  const isAdmin = profile.role === 'admin'
 
   async function saveRoom(values) {
     setError('')
@@ -83,7 +97,7 @@ export function RoomsPage() {
         <h2 id="rooms-title">Rooms</h2>
         <p>Maintain the spaces available for future class scheduling.</p>
       </section>
-      <Button onClick={() => setEditingRoom({})}>Add room</Button>
+      {isAdmin && <Button onClick={() => setEditingRoom({})}>Add room</Button>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {roomsQuery.isLoading && <LoadingState label="Loading rooms" />}
       {roomsQuery.error && <ErrorState title="Unable to load rooms" />}
@@ -97,15 +111,22 @@ export function RoomsPage() {
               <Badge tone={room.active ? 'success' : 'danger'}>{room.active ? 'Active' : 'Inactive'}</Badge>
             </div>
             <div className="entity-row__actions">
-              <Button onClick={() => setEditingRoom(room)} variant="secondary">Edit</Button>
-              <Button onClick={() => void setActive(room)} variant="tertiary">
-                {room.active ? 'Deactivate' : 'Activate'}
-              </Button>
+              {isAdmin && <Button onClick={() => setEditingRoom(room)} variant="secondary">Edit</Button>}
+              {isAdmin && (
+                <Button onClick={() => void setActive(room)} variant="tertiary">
+                  {room.active ? 'Deactivate' : 'Activate'}
+                </Button>
+              )}
+              {isAdmin && !room.active && (
+                <Button onClick={() => { deleteMutation.reset(); setDeletingRoom(room) }} variant="tertiary">
+                  Delete permanently
+                </Button>
+              )}
             </div>
           </Card>
         ))}
       </section>
-      <Dialog
+      {isAdmin && <Dialog
         onClose={() => !mutation.isPending && setEditingRoom(null)}
         open={editingRoom !== null}
         title={editingRoom?.id ? 'Edit room' : 'Add room'}
@@ -116,7 +137,24 @@ export function RoomsPage() {
           room={editingRoom?.id ? editingRoom : null}
           saving={mutation.isPending}
         />
-      </Dialog>
+      </Dialog>}
+      {isAdmin && <EntityDeletionDialog
+        dependencies={deleteMutation.error?.dependencies}
+        dependencyItems={[
+          { key: 'defaultGroups', label: 'group default-room reference', guidance: 'Change the groups to use another default room before deleting this room.' },
+          { key: 'scheduleEntries', label: 'schedule entry', guidance: 'Keep this room inactive to preserve historical schedule references.' },
+        ]}
+        description="This permanently deletes the inactive room. Historical and future schedule references must already be cleared."
+        entityLabel="room"
+        error={deleteMutation.error}
+        onClose={() => {
+          deleteMutation.reset()
+          setDeletingRoom(null)
+        }}
+        onConfirm={() => deleteMutation.mutate(deletingRoom.id)}
+        open={deletingRoom !== null}
+        pending={deleteMutation.isPending}
+      />}
     </AppShell>
   )
 }

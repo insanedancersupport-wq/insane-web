@@ -4,11 +4,18 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TrainersPage } from './TrainersPage'
-import { createTrainer, listAvailableProfiles, listTrainers, updateTrainer } from './trainersApi'
+import {
+  createTrainer,
+  deleteTrainer,
+  listAvailableProfiles,
+  listTrainers,
+  updateTrainer,
+} from './trainersApi'
 import { AuthContext } from '../auth/AuthContext'
 
 vi.mock('./trainersApi', () => ({
   createTrainer: vi.fn(),
+  deleteTrainer: vi.fn(),
   listAvailableProfiles: vi.fn(),
   listTrainers: vi.fn(),
   updateTrainer: vi.fn(),
@@ -41,6 +48,7 @@ describe('TrainersPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     createTrainer.mockResolvedValue({ id: 'new-trainer-id' })
+    deleteTrainer.mockResolvedValue()
     listAvailableProfiles.mockResolvedValue([])
   })
 
@@ -134,6 +142,29 @@ describe('TrainersPage', () => {
         id: 'trainer-id',
         values: expect.objectContaining({ profile_id: null }),
       }))
+    })
+  })
+
+  it('shows the linked-account warning and deletes an inactive Trainer record', async () => {
+    listTrainers.mockResolvedValue([{
+      active: false,
+      email: '',
+      first_name: 'Maya',
+      id: 'trainer-id',
+      last_name: 'Dance',
+      notes: '',
+      phone: '',
+      profile_id: 'linked-profile-id',
+    }])
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }))
+    expect(screen.getByText(/linked application account will remain/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Permanently delete' }))
+
+    await waitFor(() => {
+      expect(deleteTrainer).toHaveBeenCalledWith('trainer-id', expect.anything())
+      expect(listTrainers).toHaveBeenCalledTimes(2)
     })
   })
 })

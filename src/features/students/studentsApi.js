@@ -1,4 +1,5 @@
 import { supabase } from '../../services/supabaseClient'
+import { resolveDeletionResult } from '../../utils/deletionResult'
 
 function client() {
   if (!supabase) {
@@ -67,9 +68,9 @@ export async function updateStudent({ id, values }) {
 
 export async function deleteStudent(id) {
   requireStudentId(id)
-  const { data, error } = await client().from('students').delete().eq('id', id).select('id').single()
+  const { data, error } = await client().rpc('delete_student', { target_student_id: id })
   throwOnError(error, 'Unable to permanently delete the student.')
-  return data
+  return resolveDeletionResult(data, 'student')
 }
 
 export async function listStudentGroups(studentId) {

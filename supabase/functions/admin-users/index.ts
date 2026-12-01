@@ -1,5 +1,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
+import {
+  findProfileDeletionBlocker,
+  profileDeletionBlockedCode,
+  profileDeletionBlockedMessage,
+} from './deletionBlocker.js'
 import { invitationRedirectUrl } from './invitationRedirect.js'
 
 const corsHeaders = {
@@ -11,7 +16,7 @@ const corsHeaders = {
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-function respond(status: number, body: Record<string, string | boolean>) {
+function respond(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     status,
@@ -322,9 +327,48 @@ Deno.serve(async (request) => {
   }
 
   if (action === 'delete') {
+    const deletionCheck = await findProfileDeletionBlocker(adminClient, targetUserId)
+
+    if (deletionCheck.error) {
+      console.error('Unable to verify profile deletion references.', {
+        check: deletionCheck.failedCheck,
+        code: deletionCheck.error.code ?? 'unknown',
+      })
+      return respond(500, { error: 'Unable to verify whether this user can be deleted.' })
+    }
+
+    if (deletionCheck.blocker) {
+      return respond(409, {
+        code: profileDeletionBlockedCode,
+        dependencies: deletionCheck.dependencies,
+        error: profileDeletionBlockedMessage,
+      })
+    }
+
     const { error } = await adminClient.auth.admin.deleteUser(targetUserId)
 
     if (error) {
+      console.error('Unable to delete user account.', {
+        error: error.message,
+        status: error.status ?? null,
+      })
+
+      const failedDeletionCheck = await findProfileDeletionBlocker(adminClient, targetUserId)
+      if (failedDeletionCheck.blocker) {
+        return respond(409, {
+          code: profileDeletionBlockedCode,
+          dependencies: failedDeletionCheck.dependencies,
+          error: profileDeletionBlockedMessage,
+        })
+      }
+
+      if (failedDeletionCheck.error) {
+        console.error('Unable to verify profile deletion references after deletion failure.', {
+          check: failedDeletionCheck.failedCheck,
+          code: failedDeletionCheck.error.code ?? 'unknown',
+        })
+      }
+
       return respond(400, { error: 'Unable to delete this user.' })
     }
 

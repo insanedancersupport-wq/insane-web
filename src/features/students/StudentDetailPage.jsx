@@ -4,12 +4,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { AppShell } from '../../components/layout/AppShell'
 import { ErrorState } from '../../components/feedback/ErrorState'
+import { EntityDeletionDialog } from '../../components/feedback/EntityDeletionDialog'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
-import { Dialog } from '../../components/ui/Dialog'
-import { Input } from '../../components/ui/Input'
 import { useAuth } from '../auth/AuthContext'
 import { invalidateDashboardQueries } from '../dashboard/dashboardApi'
 import { listGroups } from '../groups/groupsApi'
@@ -90,7 +89,7 @@ export function StudentDetailPage() {
           <div><dt>Birth date</dt><dd>{student.birth_date || 'Not set'}</dd></div>
         </dl>
       </Card>
-      {isAdmin && (
+      {isAdmin && student.status === 'inactive' && (
         <Card className="detail-card">
           <h3>Permanent deletion</h3>
           <p>Delete this student only when the record must be permanently removed.</p>
@@ -114,29 +113,24 @@ export function StudentDetailPage() {
           )}
         </Card>
       )}
-      <Dialog
+      <EntityDeletionDialog
+        confirmation={deleteConfirmation}
+        dependencies={deleteMutation.error?.dependencies}
+        dependencyItems={[
+          { key: 'attendanceRecords', label: 'attendance record', guidance: 'Attendance history must be preserved; do not delete it to unblock this action.' },
+          { key: 'groupMemberships', label: 'group membership', guidance: 'Remove the student from groups explicitly before deleting the record.' },
+          { key: 'competitionParticipants', label: 'competition participation', guidance: 'Remove the student from competitions only through the competition workflow.' },
+        ]}
+        description="This permanently deletes the inactive student. Attendance history must not be deleted as part of this action."
+        entityLabel="student"
+        error={deleteMutation.error}
+        onChangeConfirmation={setDeleteConfirmation}
         onClose={closeDeleteDialog}
+        onConfirm={() => confirmDelete({ preventDefault() {} })}
         open={deleteDialogOpen}
-        title="Permanently delete student"
-      >
-        <form className="entity-form" onSubmit={confirmDelete}>
-          <p className="form-error">
-            This cannot be undone. Related memberships and attendance records affected by database cascade rules may also be permanently removed.
-          </p>
-          <Input
-            label='Type DELETE to confirm'
-            onChange={(event) => setDeleteConfirmation(event.target.value)}
-            value={deleteConfirmation}
-          />
-          {deleteMutation.error && <p className="form-error" role="alert">{deleteMutation.error.message}</p>}
-          <div className="form-actions">
-            <Button disabled={deleteConfirmation !== 'DELETE' || deleteMutation.isPending} type="submit">
-              {deleteMutation.isPending ? 'Deleting...' : 'Permanently delete'}
-            </Button>
-            <Button disabled={deleteMutation.isPending} onClick={closeDeleteDialog} variant="tertiary">Cancel</Button>
-          </div>
-        </form>
-      </Dialog>
+        pending={deleteMutation.isPending}
+        requireConfirmation
+      />
     </AppShell>
   )
 }

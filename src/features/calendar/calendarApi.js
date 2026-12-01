@@ -1,4 +1,5 @@
 import { supabase } from '../../services/supabaseClient'
+import { resolveDeletionResult } from '../../utils/deletionResult'
 
 function client() {
   if (!supabase) {
@@ -162,8 +163,9 @@ export async function cancelScheduleEntry(id) {
 }
 
 export async function deleteScheduleEntry(id) {
-  const { error } = await client().from('schedule_entries').delete().eq('id', id)
+  const { data, error } = await client().rpc('delete_schedule_entry', { target_schedule_entry_id: id })
   throwOnScheduleError(error, 'Unable to permanently delete the schedule entry.')
+  return resolveDeletionResult(data, 'scheduleEntry')
 }
 
 export async function createWeeklyScheduleEntries(values) {

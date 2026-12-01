@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GroupsPage } from './GroupsPage'
 import {
   createGroup,
+  deleteGroup,
   listGroupTrainers,
   listGroupsWithDetails,
   reconcileGroupTrainers,
@@ -17,6 +18,7 @@ import { listTrainers } from '../trainers/trainersApi'
 
 vi.mock('./groupsApi', () => ({
   createGroup: vi.fn(),
+  deleteGroup: vi.fn(),
   listGroupTrainers: vi.fn(),
   listGroupsWithDetails: vi.fn(),
   reconcileGroupTrainers: vi.fn(),
@@ -62,6 +64,7 @@ describe('GroupsPage trainer assignments', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     createGroup.mockResolvedValue({ id: 'new-group-id' })
+    deleteGroup.mockResolvedValue()
     listGroupTrainers.mockResolvedValue([])
     listRooms.mockResolvedValue([])
     listTrainers.mockResolvedValue(trainers)
@@ -182,5 +185,25 @@ describe('GroupsPage trainer assignments', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Group details were saved, but trainer assignments could not be saved',
     )
+  })
+
+  it('opens the permanent deletion dialog for an inactive group', async () => {
+    listGroupsWithDetails.mockResolvedValue([{
+      active: false,
+      category: '',
+      default_room: null,
+      default_room_id: null,
+      description: '',
+      group_trainers: [],
+      id: 'inactive-group',
+      level: '',
+      name: 'Inactive Crew',
+      student_groups: [],
+    }])
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }))
+
+    expect(screen.getByRole('dialog', { name: 'Permanently delete group' })).toBeInTheDocument()
   })
 })

@@ -1,4 +1,5 @@
 import { supabase } from '../../services/supabaseClient'
+import { resolveDeletionResult } from '../../utils/deletionResult'
 
 function client() {
   if (!supabase) {
@@ -52,4 +53,11 @@ export async function updateTrainer({ id, values }) {
   requireTrainerId(id)
   const { error } = await client().from('trainers').update(values).eq('id', id)
   throwOnError(error, 'Unable to update the trainer.')
+}
+
+export async function deleteTrainer(id) {
+  requireTrainerId(id)
+  const { data, error } = await client().rpc('delete_trainer', { target_trainer_id: id })
+  throwOnError(error, 'Unable to permanently delete the Trainer record.')
+  return resolveDeletionResult(data, 'trainer')
 }
