@@ -1,6 +1,6 @@
 begin;
 
-select plan(23);
+select plan(35);
 
 insert into auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -10,7 +10,9 @@ values
   ('80000000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'attendance-admin@example.test', 'not-used', now(), '{}'::jsonb, '{"full_name":"Attendance Admin"}'::jsonb, now(), now()),
   ('80000000-0000-4000-8000-000000000002', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'responsible@example.test', 'not-used', now(), '{}'::jsonb, '{"full_name":"Responsible Trainer"}'::jsonb, now(), now()),
   ('80000000-0000-4000-8000-000000000003', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'assigned@example.test', 'not-used', now(), '{}'::jsonb, '{"full_name":"Assigned Trainer"}'::jsonb, now(), now()),
-  ('80000000-0000-4000-8000-000000000004', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'unrelated@example.test', 'not-used', now(), '{}'::jsonb, '{"full_name":"Unrelated Trainer"}'::jsonb, now(), now());
+  ('80000000-0000-4000-8000-000000000004', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'unrelated@example.test', 'not-used', now(), '{}'::jsonb, '{"full_name":"Unrelated Trainer"}'::jsonb, now(), now()),
+  ('80000000-0000-4000-8000-000000000005', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'deletion-target@example.test', 'not-used', now(), '{}'::jsonb, '{"full_name":"Deletion Target"}'::jsonb, now(), now()),
+  ('80000000-0000-4000-8000-000000000006', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'second-deletion-target@example.test', 'not-used', now(), '{}'::jsonb, '{"full_name":"Second Deletion Target"}'::jsonb, now(), now());
 
 update public.profiles
 set onboarding_completed_at = now()
@@ -23,7 +25,8 @@ insert into public.trainers (id, profile_id, first_name, last_name)
 values
   ('81000000-0000-4000-8000-000000000001', '80000000-0000-4000-8000-000000000002', 'Responsible', 'Trainer'),
   ('81000000-0000-4000-8000-000000000002', '80000000-0000-4000-8000-000000000003', 'Assigned', 'Trainer'),
-  ('81000000-0000-4000-8000-000000000003', '80000000-0000-4000-8000-000000000004', 'Unrelated', 'Trainer');
+  ('81000000-0000-4000-8000-000000000003', '80000000-0000-4000-8000-000000000004', 'Unrelated', 'Trainer'),
+  ('81000000-0000-4000-8000-000000000004', '80000000-0000-4000-8000-000000000005', 'Deletion', 'Target');
 
 insert into public.groups (id, name)
 values
@@ -57,6 +60,17 @@ values
   ('85000000-0000-4000-8000-000000000003', 'Workshop', 'workshop', '82000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000001', '83000000-0000-4000-8000-000000000001', date_trunc('day', now()) - interval '1 day' + interval '8 hours', date_trunc('day', now()) - interval '1 day' + interval '9 hours'),
   ('85000000-0000-4000-8000-000000000004', 'Future Class', 'class', '82000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000001', '83000000-0000-4000-8000-000000000001', date_trunc('day', now()) + interval '1 day 12 hours', date_trunc('day', now()) + interval '1 day 13 hours'),
   ('85000000-0000-4000-8000-000000000005', 'Cancelled Class', 'class', '82000000-0000-4000-8000-000000000001', '81000000-0000-4000-8000-000000000001', '83000000-0000-4000-8000-000000000001', date_trunc('day', now()) - interval '1 day' + interval '6 hours', date_trunc('day', now()) - interval '1 day' + interval '7 hours');
+
+reset role;
+insert into public.attendance_records (
+  schedule_entry_id,
+  student_id,
+  status,
+  marked_by
+)
+values
+  ('85000000-0000-4000-8000-000000000001', '84000000-0000-4000-8000-000000000001', 'present', '80000000-0000-4000-8000-000000000005'),
+  ('85000000-0000-4000-8000-000000000005', '84000000-0000-4000-8000-000000000001', 'present', '80000000-0000-4000-8000-000000000005');
 
 update public.schedule_entries
 set status = 'cancelled'
@@ -221,6 +235,70 @@ select is(
 );
 
 reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select set_config('request.jwt.claim.role', '', true);
+select is(
+  has_table_privilege('authenticated', 'private.auth_user_deletion_context', 'SELECT'),
+  false,
+  'authenticated cannot read the deletion context table'
+);
+
+select is(
+  has_table_privilege('anon', 'private.auth_user_deletion_context', 'SELECT'),
+  false,
+  'anonymous cannot read the deletion context table'
+);
+
+select is(
+  has_table_privilege('service_role', 'private.auth_user_deletion_context', 'SELECT'),
+  false,
+  'service role cannot read the deletion context table'
+);
+
+select set_config('private.profile_deletion_marker', '80000000-0000-4000-8000-000000000005', true);
+select throws_ok(
+  $$
+    update public.attendance_records
+    set marked_by = null
+    where schedule_entry_id = '85000000-0000-4000-8000-000000000005'
+      and student_id = '84000000-0000-4000-8000-000000000001'
+  $$,
+  '23514',
+  'Attendance cannot be changed for a cancelled class.',
+  'manually clearing marked_by cannot bypass cancelled-class validation'
+);
+select set_config('private.profile_deletion_marker', '', true);
+
+select throws_ok(
+  $$
+    update public.attendance_records
+    set marked_by = null,
+        status = 'absent'
+    where schedule_entry_id = '85000000-0000-4000-8000-000000000005'
+      and student_id = '84000000-0000-4000-8000-000000000001'
+  $$,
+  '23514',
+  'Attendance cannot be changed for a cancelled class.',
+  'marker cleanup cannot be combined with attendance changes'
+);
+
+select throws_ok(
+  $$
+    update public.attendance_records
+    set status = 'absent'
+    where schedule_entry_id = '85000000-0000-4000-8000-000000000005'
+      and student_id = '84000000-0000-4000-8000-000000000001'
+  $$,
+  '23514',
+  'Attendance cannot be changed for a cancelled class.',
+  'direct attendance modification for a cancelled class remains blocked'
+);
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '80000000-0000-4000-8000-000000000003', true);
+select set_config('request.jwt.claim.role', 'authenticated', true);
+
+reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '80000000-0000-4000-8000-000000000003', true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
@@ -358,6 +436,63 @@ select is(
   ),
   '80000000-0000-4000-8000-000000000002'::uuid,
   'attendance marker is derived from the authenticated trainer'
+);
+
+reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select set_config('request.jwt.claim.role', '', true);
+select lives_ok(
+  $$
+    delete from auth.users
+    where id in (
+      '80000000-0000-4000-8000-000000000005',
+      '80000000-0000-4000-8000-000000000006'
+    )
+  $$,
+  'deleting multiple profiles in one transaction succeeds'
+);
+
+select is(
+  (select count(*) from public.attendance_records where schedule_entry_id in (
+    '85000000-0000-4000-8000-000000000001',
+    '85000000-0000-4000-8000-000000000005'
+  )),
+  2::bigint,
+  'attendance records remain after profile deletion'
+);
+
+select is(
+  (select count(*) from public.attendance_records where marked_by = '80000000-0000-4000-8000-000000000005'),
+  0::bigint,
+  'only the deleted profile reference is cleared'
+);
+
+select is(
+  (
+    select status
+    from public.attendance_records
+    where schedule_entry_id = '85000000-0000-4000-8000-000000000001'
+      and student_id = '84000000-0000-4000-8000-000000000001'
+  ),
+  'recovery'::public.attendance_status,
+  'active-class attendance status and associations remain unchanged'
+);
+
+select is(
+  (
+    select status
+    from public.attendance_records
+    where schedule_entry_id = '85000000-0000-4000-8000-000000000005'
+      and student_id = '84000000-0000-4000-8000-000000000001'
+  ),
+  'present'::public.attendance_status,
+  'cancelled-class attendance status and associations remain unchanged'
+);
+
+select is(
+  (select profile_id from public.trainers where id = '81000000-0000-4000-8000-000000000004'),
+  null::uuid,
+  'the linked Trainer record is preserved after profile deletion'
 );
 
 select * from finish();

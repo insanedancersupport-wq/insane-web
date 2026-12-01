@@ -102,7 +102,23 @@ describe('competitionsApi', () => {
     await expect(removeCompetitionParticipant({
       competitionId: 'competition-id',
       participantId: 'participant-id',
-    })).rejects.toThrow('referenced by competition results')
+    })).rejects.toThrow('This participant cannot be removed because they have recorded competition results. Please delete the associated results first.')
+  })
+
+  it('keeps unrelated participant removal errors generic', async () => {
+    const select = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: '409', message: 'conflict' },
+    })
+    const participantId = vi.fn(() => ({ select }))
+    const competitionId = vi.fn(() => ({ eq: participantId }))
+    const remove = vi.fn(() => ({ eq: competitionId }))
+    supabase.from.mockReturnValue({ delete: remove })
+
+    await expect(removeCompetitionParticipant({
+      competitionId: 'competition-id',
+      participantId: 'participant-id',
+    })).rejects.toThrow('Unable to remove this participant.')
   })
 
   it('rejects zero-row competition deletes instead of reporting success', async () => {

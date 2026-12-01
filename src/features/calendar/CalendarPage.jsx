@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { AppShell } from '../../components/layout/AppShell'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
+import { EntityDeletionDialog } from '../../components/feedback/EntityDeletionDialog'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -16,6 +17,7 @@ import { Card } from '../../components/ui/Card'
 import { CalendarTemporalPicker } from '../../components/ui/CalendarTemporalPicker'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input } from '../../components/ui/Input'
+import { includeCurrentReferences, relationshipLabel } from '../../utils/relationshipOptions'
 import {
   addSchoolDays,
   formatSchoolDate,
@@ -203,19 +205,19 @@ function EntryForm({ entry, formId, groups, onSubmit, rooms, selectedDate, timez
       )}
       <ResourceSelect id="schedule-entry-group" label="Group" register={register('group_id')}>
         <option value="">No group</option>
-        {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+        {groups.map((group) => <option key={group.id} value={group.id}>{relationshipLabel(group.name, group.active)}</option>)}
       </ResourceSelect>
       {errors.group_id && <p className="form-error" role="alert">{errors.group_id.message}</p>}
       <ResourceSelect id="schedule-entry-trainer" label="Responsible trainer" register={register('trainer_id')}>
         <option value="">No responsible trainer</option>
         {trainers.map((trainer) => (
-          <option key={trainer.id} value={trainer.id}>{trainer.first_name} {trainer.last_name}</option>
+          <option key={trainer.id} value={trainer.id}>{relationshipLabel(`${trainer.first_name} ${trainer.last_name}`, trainer.active)}</option>
         ))}
       </ResourceSelect>
       {errors.trainer_id && <p className="form-error" role="alert">{errors.trainer_id.message}</p>}
       <ResourceSelect id="schedule-entry-room" label="Room" register={register('room_id')}>
         <option value="">No room</option>
-        {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
+        {rooms.map((room) => <option key={room.id} value={room.id}>{relationshipLabel(room.name, room.active)}</option>)}
       </ResourceSelect>
       {errors.room_id && <p className="form-error" role="alert">{errors.room_id.message}</p>}
       <label className="assignment-option" htmlFor="schedule-entry-extra">
@@ -553,9 +555,9 @@ export function CalendarPage() {
   const rangeLabel = view === 'day'
     ? formatSchoolDate(range.startIso, timezone, { weekday: 'long' })
     : `${formatSchoolDate(range.startIso, timezone, { day: 'numeric', month: 'short' })} – ${formatSchoolDate(addSchoolDays(range.endDate, -1) + 'T12:00:00Z', timezone, { day: 'numeric', month: 'short', year: 'numeric' })}`
-  const selectableGroups = groupsQuery.data?.filter((group) => group.active) ?? []
-  const selectableRooms = roomsQuery.data?.filter((room) => room.active) ?? []
-  const selectableTrainers = trainersQuery.data?.filter((trainer) => trainer.active) ?? []
+  const selectableGroups = includeCurrentReferences(groupsQuery.data ?? [], [editingEntry?.group_id])
+  const selectableRooms = includeCurrentReferences(roomsQuery.data ?? [], [editingEntry?.room_id])
+  const selectableTrainers = includeCurrentReferences(trainersQuery.data ?? [], [editingEntry?.trainer_id])
   const ownTrainer = trainersQuery.data?.find((trainer) => trainer.profile_id === profile.id)
 
   return (
@@ -699,18 +701,22 @@ export function CalendarPage() {
           </div>
         )}
       </Dialog>
-      <Dialog onClose={() => !deleteMutation.isPending && setDeleteEntry(null)} open={deleteEntry !== null} title="Permanently delete activity">
-        <div className="entity-form">
-          <p className="form-error">This permanently removes the schedule entry. Any related attendance records created in a later milestone may also be removed by database cascade rules.</p>
-          {deleteMutation.error && <p className="form-error" role="alert">{deleteMutation.error.message}</p>}
-          <div className="form-actions">
-            <Button disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(deleteEntry.id)}>
-              {deleteMutation.isPending ? 'Deleting...' : 'Permanently delete'}
-            </Button>
-            <Button disabled={deleteMutation.isPending} onClick={() => setDeleteEntry(null)} variant="tertiary">Cancel</Button>
-          </div>
-        </div>
-      </Dialog>
+      <EntityDeletionDialog
+        dependencies={deleteMutation.error?.dependencies}
+        dependencyItems={[
+          { key: 'attendanceRecords', label: 'attendance record', guidance: 'Cancel the schedule entry instead to preserve attendance history.' },
+        ]}
+        description="This permanently removes the schedule entry only when no attendance records exist. Cancellation is recommended for historical classes."
+        entityLabel="schedule entry"
+        error={deleteMutation.error}
+        onClose={() => {
+          deleteMutation.reset()
+          setDeleteEntry(null)
+        }}
+        onConfirm={() => deleteMutation.mutate(deleteEntry.id)}
+        open={deleteEntry !== null}
+        pending={deleteMutation.isPending}
+      />
     </AppShell>
   )
 }

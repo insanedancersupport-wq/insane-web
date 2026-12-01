@@ -1,9 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { AttendanceMatrixPage, attendanceColumnHeader, attendanceStatistics, monthlyRange } from './AttendanceMatrixPage'
+import {
+  AttendanceMatrixPage,
+  attendanceColumnHeader,
+  attendanceStatistics,
+  isValidMonth,
+  monthlyRange,
+} from './AttendanceMatrixPage'
 import { getMonthlyAttendance } from './attendanceApi'
 import { AuthContext } from '../auth/AuthContext'
 import { getAuthoritativeSchoolSettings } from '../calendar/calendarApi'
@@ -22,6 +28,7 @@ function renderPage() {
 
 describe('attendance matrix helpers', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     getAuthoritativeSchoolSettings.mockResolvedValue({ timezone: 'Europe/Bucharest' })
     listGroups.mockResolvedValue([{ id: 'group-id', name: 'Junior Crew' }])
     getMonthlyAttendance.mockResolvedValue({
@@ -90,6 +97,46 @@ describe('attendance matrix helpers', () => {
       endIso: '2026-10-31T22:00:00.000Z',
       startIso: '2026-09-30T21:00:00.000Z',
     })
+  })
+
+  it('validates month values before calculating a range', () => {
+    expect(isValidMonth('2026-10')).toBe(true)
+    expect(isValidMonth('')).toBe(false)
+    expect(isValidMonth('2026')).toBe(false)
+    expect(isValidMonth('2026-13')).toBe(false)
+    expect(monthlyRange('', 'Europe/Bucharest')).toBeNull()
+    expect(monthlyRange('2026-13', 'Europe/Bucharest')).toBeNull()
+    expect(monthlyRange('2099-01', 'Europe/Bucharest')).not.toBeNull()
+  })
+
+  it('handles year transitions and leap-year February in the school timezone', () => {
+    expect(monthlyRange('2026-12', 'Europe/Bucharest')).toEqual({
+      endIso: '2026-12-31T22:00:00.000Z',
+      startIso: '2026-11-30T22:00:00.000Z',
+    })
+    expect(monthlyRange('2028-02', 'Europe/Bucharest')).toEqual({
+      endIso: '2028-02-29T22:00:00.000Z',
+      startIso: '2028-01-31T22:00:00.000Z',
+    })
+  })
+
+  it('does not request attendance while the month value is invalid', async () => {
+    let resolveSettings
+    getAuthoritativeSchoolSettings.mockReturnValue(new Promise((resolve) => {
+      resolveSettings = resolve
+    }))
+    renderPage()
+
+    const monthInput = screen.getByLabelText('Month')
+    fireEvent.change(monthInput, { target: { value: '2026-13' } })
+
+    expect(getMonthlyAttendance).not.toHaveBeenCalled()
+    resolveSettings({ timezone: 'Europe/Bucharest' })
+
+    fireEvent.change(monthInput, { target: { value: '2026-10' } })
+    await vi.waitFor(() => expect(getMonthlyAttendance).toHaveBeenCalledWith(expect.objectContaining({
+      groupId: 'group-id',
+    })))
   })
 
   it('formats separate date and time headers for multiple classes on one school date', () => {

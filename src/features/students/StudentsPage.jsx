@@ -6,6 +6,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { z } from 'zod'
 
 import { AppShell } from '../../components/layout/AppShell'
+import { EntityDeletionDialog } from '../../components/feedback/EntityDeletionDialog'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { LoadingState } from '../../components/feedback/LoadingState'
@@ -14,11 +15,13 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input } from '../../components/ui/Input'
+import { relationshipLabel } from '../../utils/relationshipOptions'
 import { useAuth } from '../auth/AuthContext'
 import { invalidateDashboardQueries } from '../dashboard/dashboardApi'
 import { listGroups } from '../groups/groupsApi'
 import {
   createStudent,
+  deleteStudent,
   listStudentGroups,
   listStudentsWithGroups,
   reconcileStudentGroups,
@@ -48,7 +51,14 @@ const emptyStudent = {
 function StudentForm({ formId, groups, memberships, onSubmit, student }) {
   const { formState: { errors }, handleSubmit, register } = useForm({
     defaultValues: student
-      ? { ...student, birth_date: student.birth_date ?? '' }
+      ? {
+        ...emptyStudent,
+        ...student,
+        birth_date: student.birth_date ?? '',
+        email: student.email ?? '',
+        notes: student.notes ?? '',
+        phone: student.phone ?? '',
+      }
       : emptyStudent,
     resolver: zodResolver(studentSchema),
   })
@@ -96,16 +106,19 @@ function StudentForm({ formId, groups, memberships, onSubmit, student }) {
       </label>
       <fieldset className="assignment-list">
         <legend>Current groups</legend>
-        {groups.filter((group) => group.active).map((group) => (
+        {groups.filter((group) => group.active || selectedGroupIds.includes(group.id)).map((group) => (
           <label className="assignment-option" key={group.id}>
             <input
               checked={selectedGroupIds.includes(group.id)}
               onChange={() => toggleGroup(group.id)}
               type="checkbox"
             />
-            {group.name}
+            {relationshipLabel(group.name, group.active)}
           </label>
         ))}
+        {groups.filter((group) => group.active).length === 0 && (
+          <p>No active groups are available for new assignments.</p>
+        )}
       </fieldset>
     </form>
   )
@@ -116,6 +129,8 @@ export function StudentsPage() {
   const location = useLocation()
   const queryClient = useQueryClient()
   const [editingStudent, setEditingStudent] = useState(null)
+  const [deletingStudent, setDeletingStudent] = useState(null)
+  const [deleteConfirmation, setDeleteConfirmation] = useState('')
   const [error, setError] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [groupFilter, setGroupFilter] = useState('all')
@@ -164,6 +179,17 @@ export function StudentsPage() {
       setEditingStudent(null)
     },
   })
+  const deleteMutation = useMutation({
+    mutationFn: deleteStudent,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['students'] })
+      await queryClient.invalidateQueries({ queryKey: ['students-with-groups'] })
+      await queryClient.invalidateQueries({ queryKey: ['student-groups'] })
+      await queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
+      await invalidateDashboardQueries(queryClient)
+      setDeletingStudent(null)
+    },
+  })
 
   async function saveStudent(values) {
     setError('')
@@ -189,6 +215,9 @@ export function StudentsPage() {
     return matchesStatus && matchesGroup
   }) ?? []
   const isAdmin = profile.role === 'admin'
+  const studentFormReady = !groupsQuery.isLoading
+    && !groupsQuery.error
+    && (!editingStudent?.id || membershipsQuery.data)
 
   return (
     <AppShell title="Students">
@@ -256,6 +285,18 @@ export function StudentsPage() {
             <div className="entity-row__actions">
               <Link className="button button--tertiary" to={`/app/students/${student.id}`}>View details</Link>
               {isAdmin && <Button onClick={() => setEditingStudent(student)} variant="secondary">Edit</Button>}
+              {isAdmin && student.status === 'inactive' && (
+                <Button
+                  onClick={() => {
+                    deleteMutation.reset()
+                    setDeleteConfirmation('')
+                    setDeletingStudent(student)
+                  }}
+                  variant="tertiary"
+                >
+                  Delete permanently
+                </Button>
+              )}
             </div>
           </Card>
         ))}
@@ -264,7 +305,7 @@ export function StudentsPage() {
         <Dialog
           footer={(
             <div className="form-actions">
-              <Button disabled={mutation.isPending} form="student-form" type="submit">
+              <Button disabled={mutation.isPending || !studentFormReady} form="student-form" type="submit">
                 {mutation.isPending ? 'Saving...' : 'Save student'}
               </Button>
               <Button disabled={mutation.isPending} onClick={() => setEditingStudent(null)} variant="tertiary">Cancel</Button>
@@ -277,8 +318,9 @@ export function StudentsPage() {
         >
           {editingStudent?.id && membershipsQuery.isLoading && <LoadingState label="Loading group memberships" />}
           {editingStudent?.id && membershipsQuery.error && <ErrorState title="Unable to load group memberships" />}
+          {groupsQuery.isLoading && <LoadingState label="Loading groups" />}
           {groupsQuery.error && <ErrorState title="Unable to load groups" />}
-          {(!editingStudent?.id || membershipsQuery.data) && !groupsQuery.error && (
+          {studentFormReady && (
             <StudentForm
               formId="student-form"
               groups={groupsQuery.data ?? []}
@@ -288,6 +330,29 @@ export function StudentsPage() {
             />
           )}
         </Dialog>
+      )}
+      {isAdmin && (
+        <EntityDeletionDialog
+          dependencies={deleteMutation.error?.dependencies}
+          dependencyItems={[
+            { key: 'attendanceRecords', label: 'attendance record', guidance: 'Preserve attendance history; deactivate the student instead.' },
+            { key: 'groupMemberships', label: 'group membership', guidance: 'Remove all student group memberships explicitly before deleting the student.' },
+            { key: 'competitionParticipations', label: 'competition participation', guidance: 'Remove current competition participation before deleting the student.' },
+          ]}
+          description="This permanently deletes the inactive student. Attendance, memberships, and competition participation must already be cleared."
+          entityLabel="student"
+          error={deleteMutation.error}
+          confirmation={deleteConfirmation}
+          onChangeConfirmation={setDeleteConfirmation}
+          onClose={() => {
+            deleteMutation.reset()
+            setDeletingStudent(null)
+          }}
+          onConfirm={() => deleteMutation.mutate(deletingStudent.id)}
+          open={deletingStudent !== null}
+          pending={deleteMutation.isPending}
+          requireConfirmation
+        />
       )}
     </AppShell>
   )

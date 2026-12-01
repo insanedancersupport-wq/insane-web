@@ -160,6 +160,19 @@ describe('TasksPage', () => {
     await waitFor(() => expect(deleteTask).toHaveBeenCalledWith('overdue-task', expect.any(Object)))
   })
 
+  it('keeps the deletion dialog open and shows mutation errors for retry', async () => {
+    deleteTask.mockRejectedValueOnce(new Error('Task cannot be deleted while referenced.'))
+    renderPage(admin)
+    const overdueCard = (await screen.findByText('Overdue task')).closest('.task-card')
+    fireEvent.click(within(overdueCard).getByRole('button', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete task' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Delete task' })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Task cannot be deleted while referenced.')
+    expect(dialog).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete task' })).toBeEnabled()
+  })
+
   it('renders loading, error, and empty states', async () => {
     getTasks.mockReturnValue(new Promise(() => {}))
     const { unmount } = renderPage()

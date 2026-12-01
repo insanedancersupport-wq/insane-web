@@ -21,7 +21,21 @@ function nextMonth(month) {
   return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
+export function isValidMonth(month) {
+  const match = /^(\d{4})-(\d{2})$/.exec(month ?? '')
+  if (!match) {
+    return false
+  }
+
+  const monthNumber = Number(match[2])
+  return monthNumber >= 1 && monthNumber <= 12
+}
+
 export function monthlyRange(month, timezone) {
+  if (!isValidMonth(month) || !timezone) {
+    return null
+  }
+
   const startDate = `${month}-01`
   const endDate = `${nextMonth(month)}-01`
 
@@ -82,6 +96,7 @@ export function attendanceColumnHeader(entry, timezone) {
 export function AttendanceMatrixPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [month, setMonth] = useState('')
+  const [monthTouched, setMonthTouched] = useState(false)
   const schoolSettingsQuery = useQuery({
     queryKey: ['school-settings', 'authoritative'],
     queryFn: getAuthoritativeSchoolSettings,
@@ -97,6 +112,7 @@ export function AttendanceMatrixPage() {
   }, [month, timezone])
 
   const range = useMemo(() => (month && timezone ? monthlyRange(month, timezone) : null), [month, timezone])
+  const monthError = monthTouched && !isValidMonth(month)
   const matrixQuery = useQuery({
     enabled: Boolean(groupId && range),
     queryKey: ['monthly-attendance', groupId, month],
@@ -136,7 +152,18 @@ export function AttendanceMatrixPage() {
         </label>
         <label className="field" htmlFor="attendance-month">
           <span className="field__label">Month</span>
-          <input className="field__input" id="attendance-month" onChange={(event) => setMonth(event.target.value)} type="month" value={month} />
+          <input
+            aria-invalid={monthError}
+            className="field__input"
+            id="attendance-month"
+            onChange={(event) => {
+              setMonthTouched(true)
+              setMonth(event.target.value)
+            }}
+            type="month"
+            value={month}
+          />
+          {monthError && <p className="form-error" role="alert">Choose a valid month.</p>}
         </label>
       </section>
       {schoolSettingsQuery.isLoading || groupsQuery.isLoading || (groupId && matrixQuery.isLoading) ? <LoadingState label="Loading attendance history" /> : null}

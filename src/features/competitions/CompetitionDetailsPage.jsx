@@ -34,6 +34,7 @@ import {
   removeCompetitionParticipant,
   removeCompetitionTrainer,
   updateCompetition,
+  participantResultsConflictMessage,
 } from './competitionsApi'
 
 const competitionSchema = z.object({
@@ -134,6 +135,8 @@ export function CompetitionDetailsPage() {
   const [dialog, setDialog] = useState(null)
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState(location.state?.message ?? '')
+  const [resultStudentIds, setResultStudentIds] = useState(() => new Set())
+  const [removeParticipantError, setRemoveParticipantError] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const competitionQuery = useQuery({
     queryKey: ['competitions', competitionId],
@@ -254,6 +257,7 @@ export function CompetitionDetailsPage() {
     onSuccess: async () => {
       await invalidateCompetition()
       setDialog(null)
+      setRemoveParticipantError('')
       setFeedback('Participant removed. The student and their group memberships were not changed.')
     },
   })
@@ -262,6 +266,12 @@ export function CompetitionDetailsPage() {
   const responsibleTrainerIds = trainersQuery.data?.map((assignment) => assignment.trainer_id) ?? []
   const canManage = isAdmin || responsibleTrainerIds.includes(currentTrainerQuery.data)
   const competition = competitionQuery.data
+  const selectedParticipant = participantsQuery.data?.find(
+    (participant) => participant.participant_id === selectedId,
+  )
+  const selectedParticipantHasResults = Boolean(
+    selectedParticipant && resultStudentIds.has(selectedParticipant.student_id),
+  )
   const trainerOptions = useMemo(() => (eligibleTrainersQuery.data ?? [])
     .filter((trainer) => !trainersQuery.data?.some((assignment) => assignment.trainer_id === trainer.id))
     .map((trainer) => ({ id: trainer.id, label: trainerName(trainer) })), [eligibleTrainersQuery.data, trainersQuery.data])
@@ -298,6 +308,18 @@ export function CompetitionDetailsPage() {
       await mutation.mutateAsync(values)
     } catch (mutationError) {
       setError(mutationError.message)
+    }
+  }
+
+  async function removeParticipant() {
+    setRemoveParticipantError('')
+    try {
+      await removeParticipantMutation.mutateAsync({
+        competitionId,
+        participantId: selectedId,
+      })
+    } catch (mutationError) {
+      setRemoveParticipantError(mutationError.message)
     }
   }
 
@@ -424,6 +446,7 @@ export function CompetitionDetailsPage() {
                 </span>
                 {canManage && <Button onClick={() => {
                   setSelectedId(participant.participant_id)
+                  setRemoveParticipantError('')
                   setDialog('remove-participant')
                 }} variant="tertiary">Remove</Button>}
               </li>
@@ -433,6 +456,7 @@ export function CompetitionDetailsPage() {
         <CompetitionResultsSection
           canManage={canManage}
           competitionId={competitionId}
+          onResultStudentIdsChange={setResultStudentIds}
           participants={participantsQuery.data ?? []}
         />
       </section>
@@ -470,11 +494,17 @@ export function CompetitionDetailsPage() {
       <Dialog onClose={closeDialog} open={dialog === 'remove-participant'} title="Remove participant">
         <form className="entity-form" onSubmit={(event) => {
           event.preventDefault()
-          runMutation(removeParticipantMutation, { competitionId, participantId: selectedId })
+          void removeParticipant()
         }}>
           <p>This removes only this competition enrollment. The student and their normal group memberships will not change.</p>
+          {(selectedParticipantHasResults || removeParticipantError === participantResultsConflictMessage) && (
+            <p className="form-error" role="alert">{participantResultsConflictMessage}</p>
+          )}
+          {removeParticipantError && removeParticipantError !== participantResultsConflictMessage && (
+            <p className="form-error" role="alert">{removeParticipantError}</p>
+          )}
           <div className="form-actions">
-            <Button disabled={removeParticipantMutation.isPending} type="submit">
+            <Button disabled={removeParticipantMutation.isPending || selectedParticipantHasResults} type="submit">
               {removeParticipantMutation.isPending ? 'Removing...' : 'Remove participant'}
             </Button>
             <Button disabled={removeParticipantMutation.isPending} onClick={closeDialog} variant="tertiary">Cancel</Button>

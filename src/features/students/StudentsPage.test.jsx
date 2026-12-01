@@ -136,11 +136,59 @@ describe('StudentsPage group memberships', () => {
         id: 'student-id',
         values: expect.objectContaining({ first_name: 'Maya' }),
       })
+
       expect(reconcileStudentGroups).toHaveBeenCalledWith({
         groupIds: ['group-a'],
         studentId: 'student-id',
       })
     })
+  })
+
+  it('shows assigned inactive groups for retention or removal but not as new options', async () => {
+    const inactiveGroup = { active: false, id: 'legacy-group', name: 'Legacy Crew' }
+    listGroups.mockResolvedValue([...groups, inactiveGroup])
+    listStudentsWithGroups.mockResolvedValue([{
+      birth_date: null,
+      email: '',
+      first_name: 'Maya',
+      id: 'student-id',
+      last_name: 'Dance',
+      notes: '',
+      phone: '',
+      status: 'active',
+    }])
+    listStudentGroups.mockResolvedValue([{ group_id: 'legacy-group' }])
+    renderStudentsPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+
+    expect(await screen.findByLabelText('Legacy Crew (Inactive)')).toBeChecked()
+    fireEvent.click(screen.getByLabelText('Legacy Crew (Inactive)'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save student' }))
+
+    await waitFor(() => expect(reconcileStudentGroups).toHaveBeenCalledWith({
+      groupIds: [],
+      studentId: 'student-id',
+    }))
+  })
+
+  it('does not render a saveable membership form when membership loading fails', async () => {
+    listStudentsWithGroups.mockResolvedValue([{
+      birth_date: null,
+      email: '',
+      first_name: 'Maya',
+      id: 'student-id',
+      last_name: 'Dance',
+      notes: '',
+      phone: '',
+      status: 'active',
+    }])
+    listStudentGroups.mockRejectedValue(new Error('membership lookup failed'))
+    renderStudentsPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(await screen.findByText('Unable to load group memberships')).toBeInTheDocument()
+    expect(reconcileStudentGroups).not.toHaveBeenCalled()
   })
 
   it('reconciles an empty membership set when no groups are selected', async () => {
@@ -207,6 +255,42 @@ describe('StudentsPage group memberships', () => {
       'Student details were saved, but group memberships could not be saved',
     )
   })
+
+  it('exposes typed permanent deletion for inactive students in the list', async () => {
+    listStudentsWithGroups.mockResolvedValue([{
+      first_name: 'Taylor',
+      id: 'inactive-student',
+      last_name: 'Motion',
+      status: 'inactive',
+      student_groups: [],
+    }])
+    renderStudentsPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }))
+    const confirmation = screen.getByRole('button', { name: 'Permanently delete' })
+    expect(confirmation).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } })
+    fireEvent.click(confirmation)
+
+    await waitFor(() => expect(deleteStudent).toHaveBeenCalledWith('inactive-student', expect.anything()))
+  })
+
+  it('distinguishes an empty active-group list from group loading', async () => {
+    listGroups.mockResolvedValue([{ active: false, id: 'inactive-group', name: 'Legacy Group' }])
+    listStudentsWithGroups.mockResolvedValue([{
+      first_name: 'Taylor',
+      id: 'student-id',
+      last_name: 'Motion',
+      status: 'active',
+      student_groups: [{ group: { active: false, id: 'inactive-group', name: 'Legacy Group' } }],
+    }])
+    listStudentGroups.mockResolvedValue([{ group_id: 'inactive-group' }])
+    renderStudentsPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(await screen.findByText('No active groups are available for new assignments.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Legacy Group (Inactive)')).toBeChecked()
+  })
 })
 
 describe('StudentDetailPage', () => {
@@ -220,7 +304,7 @@ describe('StudentDetailPage', () => {
       last_name: 'Dance',
       notes: '',
       phone: '',
-      status: 'active',
+      status: 'inactive',
     })
     listGroups.mockResolvedValue(groups)
     listStudentGroups.mockResolvedValue([{ group_id: 'group-a' }, { group_id: 'group-b' }])

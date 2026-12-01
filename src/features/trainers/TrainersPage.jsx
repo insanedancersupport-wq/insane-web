@@ -8,14 +8,16 @@ import { z } from 'zod'
 import { AppShell } from '../../components/layout/AppShell'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
+import { EntityDeletionDialog } from '../../components/feedback/EntityDeletionDialog'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input } from '../../components/ui/Input'
+import { useAuth } from '../auth/AuthContext'
 import { invalidateDashboardQueries } from '../dashboard/dashboardApi'
-import { createTrainer, listAvailableProfiles, listTrainers, updateTrainer } from './trainersApi'
+import { createTrainer, deleteTrainer, listAvailableProfiles, listTrainers, updateTrainer } from './trainersApi'
 
 const trainerSchema = z.object({
   email: z.string().email('Enter a valid email address.').or(z.literal('')),
@@ -79,8 +81,10 @@ function TrainerForm({ onCancel, onSubmit, profiles, saving, trainer }) {
 }
 
 export function TrainersPage() {
+  const { profile } = useAuth()
   const queryClient = useQueryClient()
   const [editingTrainer, setEditingTrainer] = useState(null)
+  const [deletingTrainer, setDeletingTrainer] = useState(null)
   const [error, setError] = useState('')
   const trainersQuery = useQuery({ queryKey: ['trainers'], queryFn: listTrainers })
   const profilesQuery = useQuery({ queryKey: ['trainer-profiles'], queryFn: listAvailableProfiles })
@@ -88,12 +92,23 @@ export function TrainersPage() {
     mutationFn: (values) => (editingTrainer?.id
       ? updateTrainer({ id: editingTrainer.id, values })
       : createTrainer(values)),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['trainers'] })
-      invalidateDashboardQueries(queryClient)
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['trainers'] })
+      await invalidateDashboardQueries(queryClient)
       setEditingTrainer(null)
     },
   })
+  const deleteMutation = useMutation({
+    mutationFn: deleteTrainer,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['trainers'] })
+      await queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
+      await queryClient.invalidateQueries({ queryKey: ['calendar', 'entries'] })
+      queryClient.invalidateQueries({ queryKey: ['users'] })
+      setDeletingTrainer(null)
+    },
+  })
+  const isAdmin = profile.role === 'admin'
 
   async function saveTrainer(values) {
     setError('')
@@ -126,7 +141,7 @@ export function TrainersPage() {
         <h2 id="trainers-title">Trainers</h2>
         <p>Create, maintain, and deactivate trainer records. Application accounts are managed separately.</p>
       </section>
-      <Button onClick={() => setEditingTrainer({})}>Add trainer</Button>
+      {isAdmin && <Button onClick={() => setEditingTrainer({})}>Add trainer</Button>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {trainersQuery.isLoading && <LoadingState label="Loading trainers" />}
       {trainersQuery.error && <ErrorState title="Unable to load trainers" />}
@@ -141,15 +156,22 @@ export function TrainersPage() {
             </div>
             <div className="entity-row__actions">
               <Link className="button button--tertiary" to={`/app/trainers/${trainer.id}`}>View details</Link>
-              <Button onClick={() => setEditingTrainer(trainer)} variant="secondary">Edit</Button>
-              <Button onClick={() => void setActive(trainer)} variant="tertiary">
-                {trainer.active ? 'Deactivate' : 'Activate'}
-              </Button>
+              {isAdmin && <Button onClick={() => setEditingTrainer(trainer)} variant="secondary">Edit</Button>}
+              {isAdmin && (
+                <Button onClick={() => void setActive(trainer)} variant="tertiary">
+                  {trainer.active ? 'Deactivate' : 'Activate'}
+                </Button>
+              )}
+              {isAdmin && !trainer.active && (
+                <Button onClick={() => { deleteMutation.reset(); setDeletingTrainer(trainer) }} variant="tertiary">
+                  Delete permanently
+                </Button>
+              )}
             </div>
           </Card>
         ))}
       </section>
-      <Dialog
+      {isAdmin && <Dialog
         onClose={() => !mutation.isPending && setEditingTrainer(null)}
         open={editingTrainer !== null}
         title={editingTrainer?.id ? 'Edit trainer' : 'Add trainer'}
@@ -159,9 +181,29 @@ export function TrainersPage() {
           onSubmit={saveTrainer}
           profiles={profiles}
           saving={mutation.isPending}
+          key={editingTrainer?.id ?? 'new'}
           trainer={editingTrainer?.id ? editingTrainer : null}
         />
-      </Dialog>
+      </Dialog>}
+      {isAdmin && <EntityDeletionDialog
+        dependencies={deleteMutation.error?.dependencies}
+        dependencyItems={[
+          { key: 'groupAssignments', label: 'group assignment', guidance: 'Remove the Trainer record from its groups before deleting it.' },
+          { key: 'scheduleEntries', label: 'schedule entry', guidance: 'Keep the Trainer record inactive to preserve historical schedule references.' },
+          { key: 'competitionAssignments', label: 'competition assignment', guidance: 'Remove the Trainer record from competitions before deleting it.' },
+        ]}
+        description="This permanently deletes the inactive Trainer record. The linked application account, if any, remains."
+        entityLabel="Trainer record"
+        error={deleteMutation.error}
+        linkedAccount={Boolean(deletingTrainer?.profile_id)}
+        onClose={() => {
+          deleteMutation.reset()
+          setDeletingTrainer(null)
+        }}
+        onConfirm={() => deleteMutation.mutate(deletingTrainer.id)}
+        open={deletingTrainer !== null}
+        pending={deleteMutation.isPending}
+      />}
     </AppShell>
   )
 }

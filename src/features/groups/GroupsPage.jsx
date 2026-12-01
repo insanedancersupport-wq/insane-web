@@ -8,17 +8,20 @@ import { z } from 'zod'
 import { AppShell } from '../../components/layout/AppShell'
 import { EmptyState } from '../../components/feedback/EmptyState'
 import { ErrorState } from '../../components/feedback/ErrorState'
+import { EntityDeletionDialog } from '../../components/feedback/EntityDeletionDialog'
 import { LoadingState } from '../../components/feedback/LoadingState'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { Dialog } from '../../components/ui/Dialog'
 import { Input } from '../../components/ui/Input'
+import { includeCurrentReferences, relationshipLabel } from '../../utils/relationshipOptions'
 import { useAuth } from '../auth/AuthContext'
 import { invalidateDashboardQueries } from '../dashboard/dashboardApi'
 import { listRooms } from '../rooms/roomsApi'
 import {
   createGroup,
+  deleteGroup,
   listGroupTrainers,
   listGroupsWithDetails,
   reconcileGroupTrainers,
@@ -95,8 +98,8 @@ function GroupForm({ assignments, group, onCancel, onSubmit, rooms, saving, trai
         <span className="field__label">Default room</span>
         <select className="field__input" id="group-room" {...register('default_room_id')}>
           <option value="">No default room</option>
-          {rooms.filter((room) => room.active).map((room) => (
-            <option key={room.id} value={room.id}>{room.name}</option>
+          {includeCurrentReferences(rooms, [group?.default_room_id]).map((room) => (
+            <option key={room.id} value={room.id}>{relationshipLabel(room.name, room.active)}</option>
           ))}
         </select>
       </label>
@@ -106,14 +109,14 @@ function GroupForm({ assignments, group, onCancel, onSubmit, rooms, saving, trai
       </label>
       <fieldset className="assignment-list">
         <legend>Assigned trainers</legend>
-        {trainers.filter((trainer) => trainer.active).map((trainer) => (
+        {includeCurrentReferences(trainers, selectedTrainerIds).map((trainer) => (
           <label className="assignment-option" key={trainer.id}>
             <input
               checked={selectedTrainerIds.includes(trainer.id)}
               onChange={() => toggleTrainer(trainer.id)}
               type="checkbox"
             />
-            {trainer.first_name} {trainer.last_name}
+            {relationshipLabel(`${trainer.first_name} ${trainer.last_name}`, trainer.active)}
           </label>
         ))}
       </fieldset>
@@ -126,8 +129,8 @@ function GroupForm({ assignments, group, onCancel, onSubmit, rooms, saving, trai
           value={primaryTrainerId}
         >
           <option value="">No primary trainer</option>
-          {trainers.filter((trainer) => selectedTrainerIds.includes(trainer.id)).map((trainer) => (
-            <option key={trainer.id} value={trainer.id}>{trainer.first_name} {trainer.last_name}</option>
+          {includeCurrentReferences(trainers, selectedTrainerIds).filter((trainer) => selectedTrainerIds.includes(trainer.id)).map((trainer) => (
+            <option key={trainer.id} value={trainer.id}>{relationshipLabel(`${trainer.first_name} ${trainer.last_name}`, trainer.active)}</option>
           ))}
         </select>
       </label>
@@ -143,6 +146,7 @@ export function GroupsPage() {
   const { profile } = useAuth()
   const queryClient = useQueryClient()
   const [editingGroup, setEditingGroup] = useState(null)
+  const [deletingGroup, setDeletingGroup] = useState(null)
   const [error, setError] = useState('')
   const groupsQuery = useQuery({ queryKey: ['groups-with-details'], queryFn: listGroupsWithDetails })
   const roomsQuery = useQuery({ queryKey: ['rooms'], queryFn: listRooms })
@@ -181,12 +185,23 @@ export function GroupsPage() {
         throw saveError
       }
     },
-    onSuccess: (groupId) => {
-      queryClient.invalidateQueries({ queryKey: ['groups'] })
-      queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
-      queryClient.invalidateQueries({ queryKey: ['group-trainers', groupId] })
+    onSuccess: async (groupId) => {
+      await queryClient.invalidateQueries({ queryKey: ['groups'] })
+      await queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
+      await queryClient.invalidateQueries({ queryKey: ['group-trainers', groupId] })
       invalidateDashboardQueries(queryClient)
       setEditingGroup(null)
+    },
+  })
+  const deleteMutation = useMutation({
+    mutationFn: deleteGroup,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['groups'] })
+      await queryClient.invalidateQueries({ queryKey: ['groups-with-details'] })
+      await queryClient.invalidateQueries({ queryKey: ['student-groups'] })
+      await queryClient.invalidateQueries({ queryKey: ['calendar', 'entries'] })
+      invalidateDashboardQueries(queryClient)
+      setDeletingGroup(null)
     },
   })
   const isAdmin = profile.role === 'admin'
@@ -253,6 +268,11 @@ export function GroupsPage() {
                   {group.active ? 'Deactivate' : 'Activate'}
                 </Button>
               )}
+              {isAdmin && !group.active && (
+                <Button onClick={() => { deleteMutation.reset(); setDeletingGroup(group) }} variant="tertiary">
+                  Delete permanently
+                </Button>
+              )}
             </div>
           </Card>
         ))}
@@ -270,6 +290,7 @@ export function GroupsPage() {
             <GroupForm
               assignments={assignmentsQuery.data ?? []}
               group={editingGroup?.id ? editingGroup : null}
+              key={editingGroup?.id ?? 'new'}
               onCancel={() => setEditingGroup(null)}
               onSubmit={saveGroup}
               rooms={roomsQuery.data ?? []}
@@ -278,6 +299,27 @@ export function GroupsPage() {
             />
           )}
         </Dialog>
+      )}
+      {isAdmin && (
+        <EntityDeletionDialog
+          dependencies={deleteMutation.error?.dependencies}
+          dependencyItems={[
+            { key: 'studentMemberships', label: 'student membership', guidance: 'Remove all student memberships explicitly before deleting the group.' },
+            { key: 'trainerAssignments', label: 'trainer assignment', guidance: 'Remove all trainer assignments explicitly before deleting the group.' },
+            { key: 'competitionAssociations', label: 'competition association', guidance: 'Remove the group from competitions before deleting it.' },
+            { key: 'scheduleEntries', label: 'schedule entry', guidance: 'Keep the group inactive to preserve historical schedule references.' },
+          ]}
+          description="This permanently deletes the inactive group. Memberships, assignments, competitions, and schedule references must already be cleared."
+          entityLabel="group"
+          error={deleteMutation.error}
+          onClose={() => {
+            deleteMutation.reset()
+            setDeletingGroup(null)
+          }}
+          onConfirm={() => deleteMutation.mutate(deletingGroup.id)}
+          open={deletingGroup !== null}
+          pending={deleteMutation.isPending}
+        />
       )}
     </AppShell>
   )

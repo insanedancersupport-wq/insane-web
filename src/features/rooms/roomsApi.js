@@ -1,4 +1,5 @@
 import { supabase } from '../../services/supabaseClient'
+import { resolveDeletionResult } from '../../utils/deletionResult'
 
 function client() {
   if (!supabase) {
@@ -38,4 +39,11 @@ export async function updateRoom({ id, values }) {
   requireRoomId(id)
   const { error } = await client().from('rooms').update(values).eq('id', id)
   throwOnError(error, 'Unable to update the room. Room names must be unique.')
+}
+
+export async function deleteRoom(id) {
+  requireRoomId(id)
+  const { data, error } = await client().rpc('delete_room', { target_room_id: id })
+  throwOnError(error, 'Unable to permanently delete the room.')
+  return resolveDeletionResult(data, 'room')
 }

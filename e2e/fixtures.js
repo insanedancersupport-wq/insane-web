@@ -204,7 +204,7 @@ async function cleanupWorkspace(workspace) {
     'find created group fixtures',
   )
   const extraStudents = assertResponse(
-    await adminClient.from('students').select('id').eq('first_name', 'E2E Created').like('last_name', `Student ${workspace.runId}%`),
+    await adminClient.from('students').select('id').like('first_name', 'E2E Created%').like('last_name', 'Integration%'),
     'find created student fixtures',
   )
   const extraTasks = assertResponse(

@@ -1,4 +1,5 @@
 import { supabase } from '../../services/supabaseClient'
+import { resolveDeletionResult } from '../../utils/deletionResult'
 
 function client() {
   if (!supabase) {
@@ -62,6 +63,13 @@ export async function updateGroup({ id, values }) {
   requireGroupId(id)
   const { error } = await client().from('groups').update(values).eq('id', id)
   throwOnError(error, 'Unable to update the group. Group names must be unique.')
+}
+
+export async function deleteGroup(id) {
+  requireGroupId(id)
+  const { data, error } = await client().rpc('delete_group', { target_group_id: id })
+  throwOnError(error, 'Unable to permanently delete the group.')
+  return resolveDeletionResult(data, 'group')
 }
 
 export async function listGroupTrainers(groupId) {

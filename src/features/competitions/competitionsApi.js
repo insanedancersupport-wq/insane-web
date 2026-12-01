@@ -33,6 +33,7 @@ const competitionListFields = `
   competition_participants(id),
   competition_trainers(trainer_id)
 `
+export const participantResultsConflictMessage = 'This participant cannot be removed because they have recorded competition results. Please delete the associated results first.'
 
 export async function getCompetitions() {
   const { data, error } = await client().from('competitions').select(competitionListFields)
@@ -144,7 +145,7 @@ export async function removeCompetitionParticipant({ competitionId, participantI
   const { data, error } = await client().from('competition_participants').delete()
     .eq('competition_id', competitionId).eq('id', participantId).select('id')
   if (error?.code === '23503' && error.constraint === 'competition_result_members_competition_id_student_id_fkey') {
-    throw new Error('This participant is referenced by competition results. Remove them from those results or delete the results first.')
+    throw new Error(participantResultsConflictMessage)
   }
   throwOnError(error, 'Unable to remove this participant.')
   requireAffectedRow(data, 'This participant was not removed. It may have changed or you no longer have permission.')
