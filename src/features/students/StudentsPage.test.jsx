@@ -255,6 +255,42 @@ describe('StudentsPage group memberships', () => {
       'Student details were saved, but group memberships could not be saved',
     )
   })
+
+  it('exposes typed permanent deletion for inactive students in the list', async () => {
+    listStudentsWithGroups.mockResolvedValue([{
+      first_name: 'Taylor',
+      id: 'inactive-student',
+      last_name: 'Motion',
+      status: 'inactive',
+      student_groups: [],
+    }])
+    renderStudentsPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete permanently' }))
+    const confirmation = screen.getByRole('button', { name: 'Permanently delete' })
+    expect(confirmation).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } })
+    fireEvent.click(confirmation)
+
+    await waitFor(() => expect(deleteStudent).toHaveBeenCalledWith('inactive-student', expect.anything()))
+  })
+
+  it('distinguishes an empty active-group list from group loading', async () => {
+    listGroups.mockResolvedValue([{ active: false, id: 'inactive-group', name: 'Legacy Group' }])
+    listStudentsWithGroups.mockResolvedValue([{
+      first_name: 'Taylor',
+      id: 'student-id',
+      last_name: 'Motion',
+      status: 'active',
+      student_groups: [{ group: { active: false, id: 'inactive-group', name: 'Legacy Group' } }],
+    }])
+    listStudentGroups.mockResolvedValue([{ group_id: 'inactive-group' }])
+    renderStudentsPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    expect(await screen.findByText('No active groups are available for new assignments.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Legacy Group (Inactive)')).toBeChecked()
+  })
 })
 
 describe('StudentDetailPage', () => {
